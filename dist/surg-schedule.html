@@ -6841,6 +6841,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
 
   // v2 (9/2026) keeps v1's storage keys, so days saved in v1 open here.
   // The archived v1 copy (v1/index.html) uses its own keys.
+  // Storage generation only — never shown in the app (chief, 12/5/2026:
+  // "I don't want there to be any version numbers").
   var APP_VERSION = 'v2';
   var LS_PREFIX = 'surgsched:v1:day:';
   var DATA_OVERRIDE_KEY = 'surgsched:v1:dataOverride';
@@ -7683,7 +7685,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
   /* ------------------------------------------------------------------ */
 
   function renderHeader() {
-    $('ayLabel').textContent = (data().ayLabel || '') + ' · ' + APP_VERSION;
+    $('ayLabel').textContent = data().ayLabel || '';
     renderPageHeads();
     var chips = $('dayChips');
     clearNode(chips);
@@ -12560,7 +12562,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
     var hd = $('homeDate');
     if (hd && !hd.value) hd.value = tomorrowISO();
     var ay = $('homeAy');
-    if (ay) ay.textContent = (data().ayLabel || '') + ' · ' + APP_VERSION;
+    if (ay) ay.textContent = data().ayLabel || '';
     var q = $('homeQuote');
     if (q) q.textContent = data().quote || '';
     buildIris();
