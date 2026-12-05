@@ -3614,7 +3614,7 @@
   // Absences are their own list on Out today and are not repeated here.
   function offBlockRows() {
     var b = App.board;
-    var rows = [];
+    var per = {}, names = [];
     b.order.forEach(function (n) {
       ['am', 'pm'].forEach(function (s) {
         var bd = b.base[n] && b.base[n][s];
@@ -3626,15 +3626,30 @@
         // someone else's duty (covering a clinic they were already in) —
         // both are worth confirming.
         if (!block || !now || (now === block && !standingIn)) return;
-        rows.push({
+        if (!per[n]) { per[n] = {}; names.push(n); }
+        per[n][s] = {
           name: n, session: s, from: block, to: now, sameSpot: now === block,
           why: standingIn ? (bd.nfCover ? 'Day Float for ' : 'covering ') + bd.covering
             : /added/.test(bd.label || '') ? 'added to it' : ''
-        });
+        };
       });
     });
+    // The same move both halves of the day reads as one line, not the
+    // identical row twice. A day that differs AM vs PM stays two lines.
+    var rows = [];
+    names.forEach(function (n) {
+      var am = per[n].am, pm = per[n].pm;
+      if (am && pm && am.from === pm.from && am.to === pm.to && am.why === pm.why) {
+        am.session = 'day';
+        rows.push(am);
+      } else {
+        if (am) rows.push(am);
+        if (pm) rows.push(pm);
+      }
+    });
+    var sOrd = { day: 0, am: 1, pm: 2 };
     return rows.sort(function (x, y) {
-      return yearRank(x.name) - yearRank(y.name) || (x.session === y.session ? 0 : x.session === 'am' ? -1 : 1);
+      return yearRank(x.name) - yearRank(y.name) || sOrd[x.session] - sOrd[y.session];
     });
   }
 
@@ -3649,7 +3664,10 @@
     rows.forEach(function (r) {
       ul.appendChild(el('li', {}, [
         el('b', { class: 'res-name ' + yearOf(r.name), text: r.name }),
-        el('span', { class: 'badge badge-' + r.session, text: r.session.toUpperCase() }),
+        el('span', {
+          class: 'badge badge-' + r.session,
+          text: r.session === 'day' ? 'ALL DAY' : r.session.toUpperCase()
+        }),
         r.sameSpot ? null : el('span', { class: 'offblock-from', text: r.from }),
         r.sameSpot ? null : el('span', { class: 'offblock-arrow', text: '→' }),
         el('b', { class: 'offblock-to', text: r.to }),

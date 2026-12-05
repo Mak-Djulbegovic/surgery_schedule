@@ -566,6 +566,7 @@ textarea { width: 100%; resize: vertical; }
 }
 .badge-am { background: var(--accent-soft); color: var(--accent); }
 .badge-pm { background: #efe9f8; color: var(--pgy4); }
+.badge-day { background: #e8f1e8; color: #2f6b3a; }
 .badge-addon { background: var(--amber-bg); color: var(--amber-text); border: 1px solid var(--amber-border); }
 .badge-tm { background: var(--pgy2-bg); color: var(--pgy2); border: 1px solid var(--pgy2-border); }
 

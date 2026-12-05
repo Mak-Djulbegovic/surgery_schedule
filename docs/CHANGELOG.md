@@ -18,11 +18,23 @@ To look at the app as it was on a given change, without changing anything:
 git show <sha>:dist/surg-schedule.html > /tmp/old-app.html   # open in a browser
 ```
 
+Every change below is also findable by its pull-request number, so a missing
+or stale `<sha>` never blocks a revert:
+
+```bash
+git revert $(git log --format=%H --grep '(#28)' -1)   # undo PR #28
+```
+
 Saved schedule days live in each browser, keyed by date, and are not touched
 by a revert.
 
 ## Changes, newest first
 
+- (#28) · 2026-12-05 — One line per person on the double-check card
+- `53d9aec` · 2026-12-05 — Walk-through fixes: weekday default, one dress chip, distinct headings (#27)
+- `a714d9c` · 2026-12-05 — Hand-off: next year's chiefs can set up a year without us (#26)
+- `4d6c940` · 2026-12-05 — A new year can ship with the app instead of being uploaded (#25)
+- `2cfb104` · 2026-12-05 — Pick the academic year on the way in (#24)
 - `893f9d9` · 2026-12-05 — No version number in the app (#23)
 - `8931f7c` · 2026-12-05 — Coverage: names at a glance, Rules tab, off-block double-check (#22)
 - `c5736ef` · 2026-10-18 — Coverage follows every tab; Surg 2 always takes the globe; Coverage revamped with no case-time estimates (#21)
