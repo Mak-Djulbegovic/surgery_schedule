@@ -876,7 +876,7 @@
   // Page head on every tab: the step's icon (same as the landing cards),
   // "Step n of 6", the title and the weekday + date. Library pages get a
   // book icon and "Library".
-  var LIB_TITLES = { howto: 'How-to', flow: 'Flow chart', cpec: 'CPEC block schedule', reference: 'Block schedules & rules', setup: 'Setup / new year', 'import': 'Paste a sent schedule' };
+  var LIB_TITLES = { howto: 'How-to', flow: 'Rules — the flow chart', cpec: 'CPEC block schedule', reference: 'Block schedules & rules', setup: 'Setup / new year', 'import': 'Paste a sent schedule' };
   var LIB_ICON = '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>';
   var IMPORT_ICON = '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><line x1="12" y1="10" x2="12" y2="17"/><polyline points="9 14 12 17 15 14"/>';
 
@@ -3400,7 +3400,7 @@
       ]));
     }
     wrap.appendChild(list);
-    wrap.appendChild(el('button', { type: 'button', class: 'btn-link roles-rules', text: 'The rules ↓', onclick: showCoverageRules }));
+    wrap.appendChild(el('button', { type: 'button', class: 'btn-link roles-rules', text: 'The rules →', onclick: showCoverageRules }));
     return wrap;
   }
 
@@ -3425,6 +3425,8 @@
     var needsHost = el('div');
     renderNeedsCard(needsHost, 'Needs coverage', 'Open items from every tab');
     host.appendChild(needsHost);
+    var offBlock = offBlockCard();
+    if (offBlock) host.appendChild(offBlock);
     host.appendChild(dayBoard());
     host.appendChild(planCard(t));
   }
@@ -3583,10 +3585,74 @@
     return rows.sort(function (x, y) { return yearRank(x.name) - yearRank(y.name); });
   }
 
+  // 12/5/2026 (chief): "if somebody was in Neuro Ophthalmology, but they are
+  // in CPEC instead ... it is always good to have a bit of redundancy for us
+  // to double check that." Everyone whose day differs from what the block
+  // schedule says — covering someone out, Day Float standing in, added to
+  // another clinic — with both sides shown, to confirm before it goes out.
+  // Absences are their own list on Out today and are not repeated here.
+  function offBlockRows() {
+    var b = App.board;
+    var rows = [];
+    b.order.forEach(function (n) {
+      ['am', 'pm'].forEach(function (s) {
+        var bd = b.base[n] && b.base[n][s];
+        if (!bd || bd.kind === 'out') return;
+        var block = trim(((b.byName[n] || {})[s] || {}).text);
+        var now = trim(bd.text);
+        var standingIn = bd.covering && bd.covering !== n;
+        // A different place than the block says, or the same place but
+        // someone else's duty (covering a clinic they were already in) —
+        // both are worth confirming.
+        if (!block || !now || (now === block && !standingIn)) return;
+        rows.push({
+          name: n, session: s, from: block, to: now, sameSpot: now === block,
+          why: standingIn ? (bd.nfCover ? 'Day Float for ' : 'covering ') + bd.covering
+            : /added/.test(bd.label || '') ? 'added to it' : ''
+        });
+      });
+    });
+    return rows.sort(function (x, y) {
+      return yearRank(x.name) - yearRank(y.name) || (x.session === y.session ? 0 : x.session === 'am' ? -1 : 1);
+    });
+  }
+
+  function offBlockCard() {
+    var rows = offBlockRows();
+    if (!rows.length) return null;
+    var card = el('div', { class: 'card offblock-card' });
+    card.appendChild(el('h2', {}, ['Double-check — away from their block ', el('span', {
+      class: 'h-note', text: 'The block schedule says one thing, today says another. Worth a look before you send.'
+    })]));
+    var ul = el('ul', { class: 'offblock-list' });
+    rows.forEach(function (r) {
+      ul.appendChild(el('li', {}, [
+        el('b', { class: 'res-name ' + yearOf(r.name), text: r.name }),
+        el('span', { class: 'badge badge-' + r.session, text: r.session.toUpperCase() }),
+        r.sameSpot ? null : el('span', { class: 'offblock-from', text: r.from }),
+        r.sameSpot ? null : el('span', { class: 'offblock-arrow', text: '→' }),
+        el('b', { class: 'offblock-to', text: r.to }),
+        r.why ? el('span', { class: 'plan-via', text: '(' + r.why + ')' }) : null
+      ]));
+    });
+    card.appendChild(ul);
+    return card;
+  }
+
   function dayChip(name, sub, extra) {
     return el('span', { class: 'free-chip ' + yearOf(name) + (extra || '') }, [
       el('b', { text: name }),
       sub ? el('span', { class: 'free-sub', text: sub }) : null
+    ]);
+  }
+
+  // 12/5/2026 (chief): "the names are not that big and need to pop more ...
+  // it should be pretty easy to figure out who is available or not". Each
+  // section says how many, and Free / Out read green / red at a glance.
+  function dbHead(label, n, cls) {
+    return el('div', { class: 'db-h' + (cls ? ' ' + cls : '') }, [
+      label,
+      n != null ? el('span', { class: 'db-h-n', text: String(n) }) : null
     ]);
   }
 
@@ -3624,7 +3690,7 @@
 
       // operating
       var ops = operatingIn(s);
-      var opBox = el('div', { class: 'db-sec' }, [el('div', { class: 'db-h', text: 'Operating' })]);
+      var opBox = el('div', { class: 'db-sec db-sec-op' }, [dbHead('Operating', ops.length)]);
       if (!ops.length) opBox.appendChild(el('p', { class: 'empty-note', text: 'Nobody has a list' }));
       ops.forEach(function (o) {
         var left = o.cases.filter(function (c) { return !c.done; });
@@ -3647,14 +3713,14 @@
       var av = b.availableInSession(s);
       var free = av.filter(function (x) { return x.group === 'free'; }).sort(function (x, y) { return yearRank(x.name) - yearRank(y.name) || (x.full ? 0 : 1) - (y.full ? 0 : 1); });
       var pull = av.filter(function (x) { return x.group === 'pull'; }).sort(function (x, y) { return yearRank(x.name) - yearRank(y.name); });
-      var freeBox = el('div', { class: 'db-sec' }, [el('div', { class: 'db-h', text: 'Free' })]);
+      var freeBox = el('div', { class: 'db-sec db-sec-free' }, [dbHead('Free', free.length, 'db-h-free')]);
       var fr = el('div', { class: 'free-row' });
       if (!free.length) fr.appendChild(el('span', { class: 'empty-note', text: 'nobody' }));
       free.forEach(function (x) { fr.appendChild(dayChip(x.name, availWhat(x) + (x.full ? '' : ' · ' + availWhen(x, s)), x.full ? '' : ' partial')); });
       freeBox.appendChild(fr);
       col.appendChild(freeBox);
       if (pull.length) {
-        var pullBox = el('div', { class: 'db-sec' }, [el('div', { class: 'db-h', text: 'Pull first' })]);
+        var pullBox = el('div', { class: 'db-sec db-sec-pull' }, [dbHead('Pull first', pull.length)]);
         var pr = el('div', { class: 'free-row' });
         pull.forEach(function (x) { pr.appendChild(dayChip(x.name, availWhat(x), ' pull')); });
         pullBox.appendChild(pr);
@@ -3664,7 +3730,7 @@
       // out, and who covers
       var outs = b.order.filter(function (n) { return b.isOut(n, s); });
       if (outs.length) {
-        var outBox = el('div', { class: 'db-sec' }, [el('div', { class: 'db-h', text: 'Out' })]);
+        var outBox = el('div', { class: 'db-sec db-sec-out' }, [dbHead('Out', outs.length, 'db-h-out')]);
         var ol = el('div', { class: 'db-outs' });
         outs.forEach(function (n) {
           var oc = outCovers(n).filter(function (x) { return x.s === s; })[0];
@@ -4475,25 +4541,19 @@
     if (!host) return;
     clearNode(host);
     if (!App.board || !App.board.order.length) return;
-    var det = el('details', { class: 'cov-rules' });
-    det.open = lsGet(COVERAGE_RULES_KEY) !== 'closed';
-    det.appendChild(el('summary', { class: 'cov-rules-sum' }, [
-      el('span', { class: 'cov-rules-title', text: 'The rules — flow chart' }),
-      el('span', { class: 'h-note', text: 'Who takes a globe, who covers a clinic, who takes a case, someone out. Built from the active configuration — the same as Library → Flow chart.' })
+    // 12/5/2026 (chief): the rules used to sit folded under the people on
+    // this page and read clunky — they have their own tab now.
+    host.appendChild(el('div', { class: 'card-lite rules-link' }, [
+      el('span', { class: 'rules-link-text', text: 'Not sure who takes it? The chains, step by step —' }),
+      el('button', {
+        type: 'button', class: 'btn btn-small btn-primary', text: 'Open the rules →',
+        onclick: function () { setTab('flow'); }
+      })
     ]));
-    det.addEventListener('toggle', function () { lsSet(COVERAGE_RULES_KEY, det.open ? 'open' : 'closed'); });
-    var cards = flowCards();
-    [cards.surg2, cards.clinic, cards.cases, cards.out].forEach(function (c) { det.appendChild(c); });
-    host.appendChild(det);
   }
 
   function showCoverageRules() {
-    var host = $('coverageRules');
-    var det = host && host.querySelector('details');
-    if (!det) return;
-    det.open = true;
-    lsSet(COVERAGE_RULES_KEY, 'open');
-    det.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTab('flow');
   }
 
   function clinicFlowCard() {
