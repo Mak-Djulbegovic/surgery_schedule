@@ -107,6 +107,15 @@
     if (n === 3) return '3rd';
     return n + 'th';
   }
+  // The schedule is a weekday document, so the opening page should not
+  // default to a Saturday or Sunday — on Friday and Saturday that is Monday.
+  // (The picker still accepts any date; only the default moves.)
+  function nextScheduleDayISO() {
+    var t = parseISO(tomorrowISO());
+    if (t.getDay() === 0 || t.getDay() === 6) return isoOf(nextCoverageDay(new Date()));
+    return tomorrowISO();
+  }
+
   function tomorrowISO() {
     var now = new Date();
     return isoOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
@@ -994,12 +1003,22 @@
     var chips = $('glanceChips');
     if (chips) {
       clearNode(chips);
-      (r.specialClinicsToday || []).forEach(function (sc) {
-        chips.appendChild(chipEl(sc, 'chip-special'));
-      });
-      // Dress code (UISPEC5 §D): Bilyk or Sergott in clinic → amber chip.
+      // Dress code (UISPEC5 §D): Bilyk or Sergott in clinic → business
+      // casual + white coat. Said once, on the clinic's own chip, rather
+      // than as a second chip repeating the same name beside it.
       var dressNames = dressCodeNames();
-      if (dressNames.length) {
+      var dressRe = /bilyk|sergott/i;
+      var saidDress = false;
+      (r.specialClinicsToday || []).forEach(function (sc) {
+        if (dressNames.length && dressRe.test(sc)) {
+          saidDress = true;
+          chips.appendChild(chipEl(sc + ' — business casual + white coat', 'chip-dress'));
+        } else {
+          chips.appendChild(chipEl(sc, 'chip-special'));
+        }
+      });
+      // A dress-code name typed into a clinic note has no chip of its own.
+      if (dressNames.length && !saidDress) {
         chips.appendChild(chipEl(dressNames.join(' & ') + ' — business casual + white coat', 'chip-dress'));
       }
     }
@@ -3662,7 +3681,7 @@
     var b = App.board;
     var S = window.Status;
     var card = el('div', { class: 'card day-board' });
-    card.appendChild(el('h2', {}, ['Today at a glance ', el('span', {
+    card.appendChild(el('h2', {}, ['Who’s free, who’s operating ', el('span', {
       class: 'h-note', text: 'Check a list off when it is done — they are free from then.'
     })]));
 
@@ -4536,8 +4555,6 @@
   // coverage page to allow the user to know what the rules are"): the
   // same cards as Library → Flow chart, the ones used on the day first.
   // Open unless this browser closed it.
-  var COVERAGE_RULES_KEY = 'surgsched:v1:ui:coverageRules';
-
   function renderCoverageRules() {
     var host = $('coverageRules');
     if (!host) return;
@@ -5960,7 +5977,7 @@
       icon.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + s.icon + '</svg>';
       host.appendChild(el('li', {}, [el('button', {
         type: 'button', class: 'step-btn', title: 'Open step ' + (i + 1) + ' for the chosen date',
-        onclick: function () { var hd = $('homeDate'); enterApp((hd && hd.value) || tomorrowISO(), s.tab); }
+        onclick: function () { var hd = $('homeDate'); enterApp((hd && hd.value) || nextScheduleDayISO(), s.tab); }
       }, [
         icon,
         el('span', { class: 'step-num', text: 'Step ' + (i + 1) }),
@@ -6113,14 +6130,14 @@
     box.appendChild(fileIn);
     box.appendChild(el('button', {
       type: 'button', class: 'btn-link hy-setup', text: 'Don’t have the file yet? How to make next year’s →',
-      onclick: function () { enterApp(($('homeDate') && $('homeDate').value) || tomorrowISO(), 'setup'); }
+      onclick: function () { enterApp(($('homeDate') && $('homeDate').value) || nextScheduleDayISO(), 'setup'); }
     }));
     host.appendChild(box);
   }
 
   function renderHome() {
     var hd = $('homeDate');
-    if (hd && !hd.value) hd.value = tomorrowISO();
+    if (hd && !hd.value) hd.value = nextScheduleDayISO();
     renderHomeYear();
     clampDatesToYear();
     var ay = $('homeAy');
@@ -6205,7 +6222,7 @@
     } else if (document.body.classList.contains('home-active')) {
       // Deep link / Forward into a tab while sitting on Home.
       var hd = $('homeDate');
-      enterApp(day || (hd && hd.value) || tomorrowISO(), route);
+      enterApp(day || (hd && hd.value) || nextScheduleDayISO(), route);
     } else {
       if (!sameDay) setDate(day);
       setTab(route);
@@ -6294,7 +6311,7 @@
     else applyStoredOverrideAtBoot();
 
     var dp = $('datePicker');
-    var initial = tomorrowISO();
+    var initial = nextScheduleDayISO();
     dp.value = initial;
     dp.addEventListener('change', function () { if (dp.value) setDate(dp.value); });
 
@@ -6383,7 +6400,7 @@
     var btnHomeCreate = $('btnHomeCreate');
     if (btnHomeCreate) {
       btnHomeCreate.addEventListener('click', function () {
-        var v = (homeDate && homeDate.value) || tomorrowISO();
+        var v = (homeDate && homeDate.value) || nextScheduleDayISO();
         var last = lastPlace();
         // a saved draft reopens on the step it was left on
         enterApp(v, last && last.date === v && lsGet(LS_PREFIX + v) ? last.tab : undefined);
@@ -6392,31 +6409,31 @@
     var btnHomePaste = $('btnHomePaste');
     if (btnHomePaste) {
       btnHomePaste.addEventListener('click', function () {
-        enterApp((homeDate && homeDate.value) || tomorrowISO(), 'import');
+        enterApp((homeDate && homeDate.value) || nextScheduleDayISO(), 'import');
       });
     }
     var btnHomeHowto = $('btnHomeHowto');
     if (btnHomeHowto) {
       btnHomeHowto.addEventListener('click', function () {
-        enterApp((homeDate && homeDate.value) || tomorrowISO(), 'howto');
+        enterApp((homeDate && homeDate.value) || nextScheduleDayISO(), 'howto');
       });
     }
     var btnHomeFlow = $('btnHomeFlow');
     if (btnHomeFlow) {
       btnHomeFlow.addEventListener('click', function () {
-        enterApp((homeDate && homeDate.value) || tomorrowISO(), 'flow');
+        enterApp((homeDate && homeDate.value) || nextScheduleDayISO(), 'flow');
       });
     }
     var btnHomeReference = $('btnHomeReference');
     if (btnHomeReference) {
       btnHomeReference.addEventListener('click', function () {
-        enterApp((homeDate && homeDate.value) || tomorrowISO(), 'reference');
+        enterApp((homeDate && homeDate.value) || nextScheduleDayISO(), 'reference');
       });
     }
     var btnHomeSetup = $('btnHomeSetup');
     if (btnHomeSetup) {
       btnHomeSetup.addEventListener('click', function () {
-        enterApp((homeDate && homeDate.value) || tomorrowISO(), 'setup');
+        enterApp((homeDate && homeDate.value) || nextScheduleDayISO(), 'setup');
       });
     }
 
