@@ -1761,15 +1761,59 @@ select.imp-type.unset { border-color: var(--amber-border); background: var(--amb
   .flow-chains { margin-bottom: 10px; }
 }
 .flow-note { margin-top: 12px; max-width: 860px; }
-/* the rules at the foot of Coverage (the flow chart's cards) */
-.cov-rules { margin: 18px 0 8px; }
-.cov-rules-sum {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
-  cursor: pointer; list-style: none; padding: 10px 14px; margin-bottom: 12px;
-  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
-}
-.cov-rules-sum::-webkit-details-marker { display: none; }
-.cov-rules-sum::before { content: '▸'; color: var(--accent); font-size: 12px; }
-.cov-rules[open] > .cov-rules-sum::before { content: '▾'; }
-.cov-rules-title { font-size: 15px; font-weight: 700; }
 .roles-rules { font-size: 12px; padding: 0; vertical-align: baseline; }
+
+/* ---------------- 12/5/2026: the names carry the Coverage page ------------
+   Chief: "the names are not that big and need to pop more … it should be
+   pretty easy to figure out who is available or not available". */
+.db-h { display: flex; align-items: baseline; gap: 6px; }
+.db-h-n {
+  font-size: 11px; font-weight: 800; color: var(--text); letter-spacing: 0;
+  background: var(--border-soft); border-radius: 999px; padding: 0 6px;
+}
+.db-h-free, .db-k-free { color: var(--green-text); }
+.db-h-free .db-h-n, .db-k-free .db-h-n { background: var(--green-bg); color: var(--green-text); }
+.db-k-out { color: var(--red-text); }
+.db-k-out .db-h-n { background: var(--red-bg); color: var(--red-text); }
+.db-k .db-h-n { margin-left: 6px; }
+.db-sec-op { border-top: 1px solid var(--border-soft); padding-top: 8px; }
+.db-who .res-name { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
+.free-row { gap: 7px; }
+.free-chip { padding: 5px 11px; }
+.free-chip b { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
+.free-sub { font-size: 11.5px; }
+.db-outline .res-name, .db-now .res-name { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
+.db-outline, .db-now { font-size: 13.5px; align-items: center; }
+
+/* Away from their block — the double-check (Coverage, and Preview & Copy) */
+.offblock-card { border-color: var(--amber-border); }
+.offblock-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.offblock-list li {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px;
+  font-size: 13.5px; padding-bottom: 5px; border-bottom: 1px solid var(--border-soft);
+}
+.offblock-list li:last-child { border-bottom: none; padding-bottom: 0; }
+.offblock-list .res-name { font-size: 15px; font-weight: 700; }
+.offblock-from { color: var(--muted); text-decoration: line-through; }
+.offblock-arrow { color: var(--faint); }
+.offblock-to { font-size: 14px; }
+#previewDoubleCheck .offblock-card { margin-bottom: 14px; }
+
+/* The rules: their own tab; Coverage keeps a pointer */
+.tabbar-spacer { flex: 1 1 auto; }
+.tab-rules { font-weight: 700; }
+.rules-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 16px 0 8px; }
+.rules-link-text { font-size: 13px; color: var(--muted); }
+
+/* someone out, cover TBD: who is free then, one tap */
+.need-free { flex-basis: 100%; order: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 7px; }
+.free-pick {
+  display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.2; cursor: pointer;
+  border: 1px solid var(--green-border); background: var(--green-bg); border-radius: 7px; padding: 4px 10px;
+}
+.free-pick:hover { border-color: var(--green-text); }
+.free-pick.pull { border-color: var(--accent-border); background: var(--accent-soft); }
+.free-pick b { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
+.free-pick.pgy2 b { color: var(--pgy2); }
+.free-pick.pgy3 b { color: var(--pgy3); }
+.free-pick.pgy4 b { color: var(--pgy4); }

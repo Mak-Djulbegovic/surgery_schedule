@@ -12,7 +12,7 @@ how-to's order. Status: **released as v2 (9/2026)**; v1 is archived in `v1/`.
 | 2 Roster | Step 2 — Surg 1–5 | as before; Surg 3/4 shown as **all day** ("Cornea PM if no case") |
 | 3 Surgery | Steps 3–10 — cases | **one line per attending**, reading like the sent schedule: `Surgeon × # · start · category · svc → resident`. The suggested resident is a dashed pill (one click); an assigned one gets a status dot (green free, amber leaves a clinic or follows their own earlier list, red out/double-booked); the backup line appears under the line only when the case pulls someone out of clinic. A part-private list's service time opens under the line (amber when missing). Done by / notes / add-on / move / delete sit behind **⋯**. **Enter** adds the next line. The CPEC sheet is a prefill banner (Add all / Choose…) that shrinks to one line once added. The old Assign tab is gone |
 | 4 Clinics | Steps 11–12 — clinics | counts as before; each clinic shows who is out / pulled into a case and who covers; "Needs coverage" list on top |
-| 5 Coverage | the new backup view | needs coverage (everything still open, from every tab), "if a globe or add-on comes in" (Surg 2's day in one line), the day — roles, who is out (once), free now (today), morning OR → afternoon clinic, then AM / PM: who is operating (lists to check off, with who covers the clinic each one leaves), free, pull first (Retina / Uveitis) — the add-on call names, the rules (flow chart, folded) |
+| 5 Coverage | the new backup view | needs coverage (everything still open, from every tab; someone out with no cover lists who is free, one tap), "if a globe or add-on comes in" (Surg 2's day in one line), the day — roles, who is out (once), free now (today), morning OR → afternoon clinic, then AM / PM: who is free (big names), pull first (Retina / Uveitis), who is operating (lists to check off, with who covers the clinic each one leaves) — the double-check (away from their block), the add-on call names, a pointer to the Rules tab |
 | 6 Preview & Copy | — | the document |
 
 How-to, the flow chart (10/18/2026), CPEC sheet, block schedules and Setup
@@ -138,7 +138,35 @@ bracketed notes and block names ("Stadium OR (Abendroth)") as they were.
 - Absences are per day: the next day's add-on row uses that day's saved
   draft, if there is one, else the block schedule.
 
-## Review round (10/19/2026, latest)
+## Who is available, at a glance (12/5/2026, latest)
+
+The asks (chief, 12/5/2026): "the names are not that big and need to pop
+more because it should be pretty easy to figure out who is available or not
+available"; "the rules should have their own tab and should not be buried
+underneath the people that are available"; on clarifying someone covering
+what is not their assignment, "it is always good to have a bit of
+redundancy for us to double check that"; and "that is really the biggest
+thing when people are going to be working during the day … they need to
+know who is available if somebody is out". (First built in a parallel
+thread on the 10/18 version; carried onto this one.)
+
+- **Coverage leads with who is free.** In each AM | PM column: Free, then
+  Pull first, then Operating. Names are 15.5 px bold — free chips, who is
+  operating, the Out line and Free now. Every heading carries a count; Free
+  and Free now read green, Out red.
+- **Someone out, cover TBD:** the Needs row lists who is free that session
+  (for the rest of it, today) as big names — same year first, Retina /
+  Uveitis after; never someone already covering, the Day Float, or Surg 2
+  for the ER. One tap sets the cover.
+- **Rules tab.** The flow chart is its own tab (Rules, at the right of the
+  tab bar; also Library → Rules). Coverage keeps one line pointing there.
+- **Double-check — away from their block.** Everyone whose day differs from
+  the block schedule (covering someone out, the Day Float standing in,
+  added to another clinic), with both sides: "Wibbelsman ~~CPEC~~ → Neuro
+  (for Ransone)". On Coverage after the day, and again on Preview & Copy.
+- Build 25.
+
+## Review round (10/19/2026)
 
 Eight reviewers (the change itself, the whole app, each page, design and
 usability) — reports summarized in docs/AUDIT.md "Fifth pass". What changed:

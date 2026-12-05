@@ -15,8 +15,8 @@
   // The build, shown in the header and on Home, so an old copy held in the
   // browser's cache is plain to see. Bump it with the ?v= numbers in
   // index.html on every release.
-  var BUILD = '24';
-  var BUILD_DATE = '10/19/26';
+  var BUILD = '25';
+  var BUILD_DATE = '12/5/26';
   var LS_PREFIX = 'surgsched:v1:day:';
   var DATA_OVERRIDE_KEY = 'surgsched:v1:dataOverride';
   // Where this browser last was (date + tab) — for "Pick up where you left off".
@@ -931,7 +931,7 @@
   // Page head on every tab: the step's icon (same as the landing cards),
   // "Step n of 6", the title and the weekday + date. Library pages get a
   // book icon and "Library".
-  var LIB_TITLES = { howto: 'How-to', flow: 'Flow chart', cpec: 'CPEC sheet', reference: 'Block schedules', setup: 'Setup', 'import': 'Paste a sent schedule' };
+  var LIB_TITLES = { howto: 'How-to', flow: 'Rules', cpec: 'CPEC sheet', reference: 'Block schedules', setup: 'Setup', 'import': 'Paste a sent schedule' };
   var LIB_ICON = '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>';
   var IMPORT_ICON = '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><line x1="12" y1="10" x2="12" y2="17"/><polyline points="9 14 12 17 15 14"/>';
 
@@ -948,7 +948,7 @@
     var head = el('div', { class: 'page-head' + (step ? ' workflow' : '') }, [
       icon,
       el('div', { class: 'ph-text' }, [
-        el('span', { class: 'ph-eyebrow', text: step ? 'Step ' + (i + 1) + ' of ' + WORKFLOW_TABS.length : (tab === 'import' ? 'Hand-off' : 'Library') }),
+        el('span', { class: 'ph-eyebrow', text: step ? 'Step ' + (i + 1) + ' of ' + WORKFLOW_TABS.length : tab === 'import' ? 'Hand-off' : tab === 'flow' ? 'The how-to, as a flow chart' : 'Library' }),
         el('h1', { class: 'ph-title' }, [
           TAB_TITLES[tab] || LIB_TITLES[tab] || '',
           step && d ? el('span', { class: 'ph-date', text: weekdayName(d) + ' ' + fmtMDYY(d) }) : null
@@ -2888,9 +2888,45 @@
           : ' (Night Float — no Day Float to cover)'),
         n.erFirst ? el('span', { class: 'er-flag', text: ' ER is staffed first' }) : null
       ]));
+      // Who is free then, big, one tap to cover (12/5/2026: "they need to
+      // know who is available if somebody is out") — same year first;
+      // nobody already covering someone, never the Day Float, never Surg 2
+      // for the ER. Pull-first (Retina / Uveitis) after the free.
+      var abs = !n.auto && (App.state.absences || []).filter(function (a) { return a.id === n.absenceId; })[0];
+      if (abs && b) {
+        var s2 = n.duty === 'ER' ? b.actingSurg('2', n.session) : null;
+        var yr = yearOf(n.name);
+        // free for the rest of the session: all of it — or, today, from now on
+        var t0 = isToday() ? nowMinutes() : -1;
+        var cand = b.availableInSession(n.session).filter(function (x) {
+          var bd = b.base[x.name] && b.base[x.name][n.session];
+          var from = Math.max(x.from, t0);
+          var rest = x.full || x.ranges.some(function (r) { return r.start <= from && r.end >= x.to; });
+          return x.name !== n.name && rest && !(bd && bd.covering) && (b.dayFloats || []).indexOf(x.name) === -1 && !(s2 && s2.name === x.name);
+        }).sort(function (x, y) {
+          return (x.group === 'free' ? 0 : 1) - (y.group === 'free' ? 0 : 1) ||
+            (yearOf(x.name) === yr ? 0 : 1) - (yearOf(y.name) === yr ? 0 : 1) || yearRank(x.name) - yearRank(y.name);
+        }).slice(0, 8);
+        if (cand.length) {
+          var pick = el('div', { class: 'need-free' }, [el('span', { class: 'db-k db-k-free', text: 'Free ' + n.session.toUpperCase() })]);
+          cand.forEach(function (x) {
+            pick.appendChild(el('button', {
+              type: 'button', class: 'free-pick ' + yearOf(x.name) + (x.group === 'pull' ? ' pull' : ''),
+              title: x.name + ' — ' + availWhat(x) + ' · tap: ' + x.name + ' covers ' + n.name + ' ' + n.session.toUpperCase(),
+              onclick: function () {
+                abs[n.session === 'am' ? 'coverAM' : 'coverPM'] = x.name;
+                touch();
+                refreshEverything();
+                toast(x.name + ' covers ' + n.name + ' ' + n.session.toUpperCase());
+              }
+            }, [el('b', { text: x.name }), el('span', { class: 'free-sub', text: availWhat(x) })]));
+          });
+          row.appendChild(pick);
+        }
+      }
       if (!n.auto || n.dayFloat) {
         actions.appendChild(el('button', {
-          type: 'button', class: 'btn btn-small', text: 'Pick cover on Out today',
+          type: 'button', class: 'btn btn-small need-sec', text: 'Pick cover on Out today',
           onclick: function () { setTab('out'); }
         }));
       }
@@ -2904,7 +2940,8 @@
       var who = n.owner !== n.holder ? ' (covering for ' + n.owner + ')' : '';
       var sessWord = n.session === 'day' ? ' all day' : ' ' + n.session.toUpperCase();
       // 'Wibbelsman is Surg 2 for Cheng, so CPEC is one short'
-      var doing = n.awayFor ? n.awayAs + ' for ' + n.awayFor : n.whyKind === 'clinic' && n.awayAs ? 'in ' + n.awayAs : n.why;
+      // 'Surg 2 for Cheng' · 'in Neuro for Ransone' · 'in Glaucoma'
+      var doing = n.awayFor ? (n.whyKind === 'clinic' ? 'in ' : '') + n.awayAs + ' for ' + n.awayFor : n.whyKind === 'clinic' && n.awayAs ? 'in ' + n.awayAs : n.why;
       row.appendChild(el('div', { class: 'need-text' }, [
         el('b', { text: n.clinic + sessWord + when }),
         n.whyKind === 'case'
@@ -3756,7 +3793,7 @@
       ]));
     }
     wrap.appendChild(list);
-    wrap.appendChild(el('button', { type: 'button', class: 'btn-link roles-rules', text: 'The rules ↓', onclick: showCoverageRules }));
+    wrap.appendChild(el('button', { type: 'button', class: 'btn-link roles-rules', text: 'The rules →', onclick: showCoverageRules }));
     return wrap;
   }
 
@@ -3783,6 +3820,8 @@
     host.appendChild(needsHost);
     host.appendChild(planCard(t));
     host.appendChild(dayBoard());
+    var offBlock = offBlockCard();
+    if (offBlock) host.appendChild(offBlock);
   }
 
   /* ---- the day at a glance ------------------------------------------- */
@@ -4006,6 +4045,60 @@
     return rows.sort(function (x, y) { return (x.done ? 1 : 0) - (y.done ? 1 : 0) || yearRank(x.name) - yearRank(y.name); });
   }
 
+  // Everyone whose day differs from the block schedule — covering someone
+  // out, the Day Float standing in, added to another clinic — with both
+  // sides shown (12/5/2026: "if somebody was in Neuro Ophthalmology, but
+  // they are in CPEC instead … it is always good to have a bit of
+  // redundancy for us to double check that"). Absences are on Out today and
+  // not repeated here. AM and PM the same: one row.
+  // -> [{ name, sessions: ['am'] | ['am', 'pm'], from, to, why }]
+  function offBlockRows() {
+    var b = App.board;
+    var rows = [];
+    b.order.forEach(function (n) {
+      var per = ['am', 'pm'].map(function (s) {
+        var bd = b.base[n] && b.base[n][s];
+        if (!bd || bd.kind === 'out') return null;
+        var block = trim(((b.byName[n] || {})[s] || {}).text);
+        var now = trim(bd.text);
+        if (!block || !now || now === block) return null;
+        return {
+          s: s, from: block, to: now,
+          why: bd.covering ? (bd.nfCover ? 'Day Float for ' : 'for ') + bd.covering : /\(added\)$/.test(bd.label || '') ? 'added' : ''
+        };
+      });
+      var am = per[0], pm = per[1];
+      if (am && pm && am.from === pm.from && am.to === pm.to && am.why === pm.why) {
+        rows.push({ name: n, sessions: ['am', 'pm'], from: am.from, to: am.to, why: am.why });
+        return;
+      }
+      [am, pm].forEach(function (x) { if (x) rows.push({ name: n, sessions: [x.s], from: x.from, to: x.to, why: x.why }); });
+    });
+    return rows.sort(function (x, y) { return yearRank(x.name) - yearRank(y.name) || (x.name < y.name ? -1 : x.name > y.name ? 1 : 0); });
+  }
+
+  function offBlockCard() {
+    var rows = offBlockRows();
+    if (!rows.length) return null;
+    var card = el('div', { class: 'card offblock-card' });
+    card.appendChild(el('h2', {}, ['Double-check — away from their block ', el('span', {
+      class: 'h-note', text: 'Today differs from the block schedule. Worth a look before it goes out.'
+    })]));
+    var ul = el('ul', { class: 'offblock-list' });
+    rows.forEach(function (r) {
+      ul.appendChild(el('li', {}, [
+        el('b', { class: 'res-name ' + yearOf(r.name), text: r.name }),
+        r.sessions.length === 1 ? el('span', { class: 'badge badge-' + r.sessions[0], text: r.sessions[0].toUpperCase() }) : null,
+        el('span', { class: 'offblock-from', text: r.from }),
+        el('span', { class: 'offblock-arrow', text: '→' }),
+        el('b', { class: 'offblock-to', text: r.to }),
+        r.why ? el('span', { class: 'plan-via', text: '(' + r.why + ')' }) : null
+      ]));
+    });
+    card.appendChild(ul);
+    return card;
+  }
+
   function dayChip(name, sub, extra) {
     return el('span', { class: 'free-chip ' + yearOf(name) + (extra || '') }, [
       el('b', { text: name }),
@@ -4023,7 +4116,7 @@
     var noCover = b.noCoverTexts || [];
     var outs = b.order.filter(function (n) { return b.isOut(n, 'am') || b.isOut(n, 'pm'); });
     if (!outs.length) return null;
-    var line = el('div', { class: 'db-line db-outline' }, [el('span', { class: 'db-k', text: 'Out' })]);
+    var line = el('div', { class: 'db-line db-outline' }, [el('span', { class: 'db-k db-k-out' }, ['Out', el('span', { class: 'db-h-n', text: String(outs.length) })])]);
     outs.forEach(function (n, i) {
       var oc = outCovers(n);
       var abs = b.base[n][oc[0].s].absence || {};
@@ -4051,7 +4144,7 @@
     var S = window.Status;
     var names = b.freeAt(now).filter(function (n) { return !b.statusAt(n, now).neverPull; })
       .sort(function (x, y) { return yearRank(x) - yearRank(y); });
-    return el('div', { class: 'db-line db-now' }, [el('span', { class: 'db-k', text: 'Free now · ' + S.fmtClock(now) })].concat(
+    return el('div', { class: 'db-line db-now' }, [el('span', { class: 'db-k db-k-free' }, ['Free now · ' + S.fmtClock(now), el('span', { class: 'db-h-n', text: String(names.length) })])].concat(
       names.length ? names.map(function (n, i) {
         return el('span', { class: 'db-now-name', title: b.statusAt(n, now).label || '' }, [
           el('b', { class: 'res-name ' + yearOf(n), text: n }), i < names.length - 1 ? ', ' : null
@@ -4074,6 +4167,18 @@
     y.ranges = kept;
     y.full = kept.length === 1 && kept[0].start === x.from && kept[0].end === x.to;
     return y;
+  }
+
+  // 12/5/2026 (chief): "the names are not that big and need to pop more
+  // because it should be pretty easy to figure out who is available or not
+  // available" — and, here, "that is really the biggest thing … they need to
+  // know who is available if somebody is out". Each section says how many;
+  // Free reads green and Out red at a glance.
+  function dbHead(label, n, cls) {
+    return el('div', { class: 'db-h' + (cls ? ' ' + cls : '') }, [
+      label,
+      n != null ? el('span', { class: 'db-h-n', text: String(n) }) : null
+    ]);
   }
 
   function dayBoard() {
@@ -4131,9 +4236,33 @@
       var col = el('div', { class: 'db-col db-col-' + s + (past ? ' past' : '') + (nowCol ? ' now' : '') });
       col.appendChild(el('h3', { class: 'avail-h' }, [p[1], past ? el('span', { class: 'h-note', text: ' over' }) : null]));
 
+      // who is free comes first — the question all day long — then pull
+      // first (Retina / Uveitis: leaving needs no cover); a session that is
+      // over keeps only its lists, to check off
+      if (!past) {
+        var nowHere = live && (s === 'am' ? now < b.noon : true) ? now : null;
+        var av = b.availableInSession(s);
+        var free = av.filter(function (x) { return x.group === 'free'; }).map(function (x) { return freeWorthShowing(x, s, nowHere); })
+          .filter(Boolean).sort(function (x, y) { return yearRank(x.name) - yearRank(y.name) || (x.full ? 0 : 1) - (y.full ? 0 : 1); });
+        var pull = av.filter(function (x) { return x.group === 'pull'; }).sort(function (x, y) { return yearRank(x.name) - yearRank(y.name); });
+        var freeBox = el('div', { class: 'db-sec db-sec-free' }, [dbHead('Free', free.length, 'db-h-free')]);
+        var fr = el('div', { class: 'free-row' });
+        if (!free.length) fr.appendChild(el('span', { class: 'empty-note', text: 'nobody' }));
+        free.forEach(function (x) { fr.appendChild(dayChip(x.name, availWhat(x) + (x.full ? '' : ' · ' + availWhen(x, s)), x.full ? '' : ' partial')); });
+        freeBox.appendChild(fr);
+        col.appendChild(freeBox);
+        if (pull.length) {
+          var pullBox = el('div', { class: 'db-sec db-sec-pull' }, [dbHead('Pull first', pull.length)]);
+          var pr = el('div', { class: 'free-row' });
+          pull.forEach(function (x) { pr.appendChild(dayChip(x.name, availWhat(x), ' pull')); });
+          pullBox.appendChild(pr);
+          col.appendChild(pullBox);
+        }
+      }
+
       // operating
       var ops = operatingIn(s);
-      var opBox = el('div', { class: 'db-sec' }, [el('div', { class: 'db-h', text: 'Operating' })]);
+      var opBox = el('div', { class: 'db-sec db-sec-op' }, [dbHead('Operating', ops.length)]);
       if (!ops.length) opBox.appendChild(el('p', { class: 'empty-note', text: 'Nobody has a list' }));
       ops.forEach(function (o) {
         var left = o.cases.filter(function (c) { return !c.done; });
@@ -4153,30 +4282,6 @@
         opBox.appendChild(row);
       });
       col.appendChild(opBox);
-      if (past) {
-        cols.appendChild(col);
-        return;
-      }
-
-      // free, then pull first (Retina / Uveitis — leaving needs no cover)
-      var nowHere = live && (s === 'am' ? now < b.noon : true) ? now : null;
-      var av = b.availableInSession(s);
-      var free = av.filter(function (x) { return x.group === 'free'; }).map(function (x) { return freeWorthShowing(x, s, nowHere); })
-        .filter(Boolean).sort(function (x, y) { return yearRank(x.name) - yearRank(y.name) || (x.full ? 0 : 1) - (y.full ? 0 : 1); });
-      var pull = av.filter(function (x) { return x.group === 'pull'; }).sort(function (x, y) { return yearRank(x.name) - yearRank(y.name); });
-      var freeBox = el('div', { class: 'db-sec' }, [el('div', { class: 'db-h', text: 'Free' })]);
-      var fr = el('div', { class: 'free-row' });
-      if (!free.length) fr.appendChild(el('span', { class: 'empty-note', text: 'nobody' }));
-      free.forEach(function (x) { fr.appendChild(dayChip(x.name, availWhat(x) + (x.full ? '' : ' · ' + availWhen(x, s)), x.full ? '' : ' partial')); });
-      freeBox.appendChild(fr);
-      col.appendChild(freeBox);
-      if (pull.length) {
-        var pullBox = el('div', { class: 'db-sec' }, [el('div', { class: 'db-h', text: 'Pull first' })]);
-        var pr = el('div', { class: 'free-row' });
-        pull.forEach(function (x) { pr.appendChild(dayChip(x.name, availWhat(x), ' pull')); });
-        pullBox.appendChild(pr);
-        col.appendChild(pullBox);
-      }
       cols.appendChild(col);
     });
     card.appendChild(cols);
@@ -4360,6 +4465,13 @@
 
   function renderPreview() {
     renderSendCheck();
+    // the double-check again, last thing before it is sent
+    var dc = $('previewDoubleCheck');
+    if (dc) {
+      clearNode(dc);
+      var card = App.board && App.board.order.length ? offBlockCard() : null;
+      if (card) dc.appendChild(card);
+    }
     var host = $('previewDoc');
     if (window.ExportFmt && window.ExportFmt.buildHTML) {
       host.innerHTML = window.ExportFmt.buildHTML(exportDay());
@@ -4896,46 +5008,24 @@
     return card;
   }
 
-  // The rules on Coverage (10/18/2026: "make the flow chart on the
-  // coverage page to allow the user to know what the rules are"): the
-  // same cards as Library → Flow chart, the ones used on the day first.
-  // Open unless this browser closed it.
-  // Folded until opened (review 10/19/2026: open, the chart was most of the
-  // page). A new key: the old one stored 'open' on every render, whoever
-  // opened it.
-  var COVERAGE_RULES_KEY = 'surgsched:v1:ui:coverageRulesOpen';
-
+  // The rules have their own tab (12/5/2026: "the rules should have their
+  // own tab and should not be buried underneath the people that are
+  // available on that one page, it reads a little bit clunky") — Coverage
+  // keeps one line pointing there.
   function renderCoverageRules() {
     var host = $('coverageRules');
     if (!host) return;
     clearNode(host);
     if (!App.board || !App.board.order.length) return;
-    var det = el('details', { class: 'cov-rules' });
-    var wasOpen = lsGet(COVERAGE_RULES_KEY) === 'open';
-    det.open = wasOpen;
-    det.appendChild(el('summary', { class: 'cov-rules-sum' }, [
-      el('span', { class: 'cov-rules-title', text: 'The rules — flow chart' }),
-      el('span', { class: 'h-note', text: 'Who takes a globe, who covers a clinic, who takes a case — the same as Library → Flow chart.' })
+    host.appendChild(el('div', { class: 'card-lite rules-link' }, [
+      el('span', { class: 'rules-link-text', text: 'Who takes a globe, a case, a clinic — the chains, step by step:' }),
+      el('button', { type: 'button', class: 'btn btn-small', text: 'Open the rules →', onclick: function () { setTab('flow'); window.scrollTo(0, 0); } })
     ]));
-    // only a reader's own open / close is remembered — not this render's
-    var touched = false;
-    det.addEventListener('toggle', function () {
-      if (!touched && det.open === wasOpen) return;
-      touched = true;
-      lsSet(COVERAGE_RULES_KEY, det.open ? 'open' : 'closed');
-    });
-    var cards = flowCards();
-    [cards.surg2, cards.clinic, cards.cases, cards.out].forEach(function (c) { det.appendChild(c); });
-    host.appendChild(det);
   }
 
   function showCoverageRules() {
-    var host = $('coverageRules');
-    var det = host && host.querySelector('details');
-    if (!det) return;
-    det.open = true;
-    lsSet(COVERAGE_RULES_KEY, 'open');
-    det.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTab('flow');
+    window.scrollTo(0, 0);
   }
 
   function clinicFlowCard() {
@@ -5068,7 +5158,7 @@
       ]));
     });
     flow.appendChild(el('div', { class: 'howto-foot' }, [
-      el('button', { type: 'button', class: 'btn btn-small', text: 'Flow chart', onclick: function () { setTab('flow'); } }),
+      el('button', { type: 'button', class: 'btn btn-small', text: 'Rules', onclick: function () { setTab('flow'); } }),
       el('button', { type: 'button', class: 'btn btn-small', text: 'Block schedules', onclick: function () { setTab('reference'); } })
     ]));
     host.appendChild(flow);
@@ -6162,7 +6252,7 @@
     }
     var lib = $('libMenu');
     if (lib) {
-      lib.classList.toggle('active', WORKFLOW_TABS.indexOf(tab) === -1);
+      lib.classList.toggle('active', WORKFLOW_TABS.indexOf(tab) === -1 && tab !== 'flow');
       lib.removeAttribute('open');
     }
     var panels = document.querySelectorAll('.panel');

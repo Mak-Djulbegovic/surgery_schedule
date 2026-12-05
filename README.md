@@ -118,7 +118,7 @@ Days saved in v1 open in v2 (same browser, same storage keys).
 Because state lives in each browser's localStorage, sharing a link shares the
 app — never your entered data.
 
-**Which version am I on?** The header reads "AY 2026–2027 · v2 · build 24".
+**Which version am I on?** The header reads "AY 2026–2027 · v2 · build 25".
 A browser can keep an old copy cached after an update; if the build number
 is behind, reload with the cache bypassed (Shift-reload, or on a phone close
 the tab and reopen the link).
