@@ -1772,6 +1772,25 @@ select.imp-type.unset { border-color: var(--amber-border); background: var(--amb
 .year-row .field-hint { margin: 0; }
 .year-act, .year-on { margin-left: auto; }
 
+/* ---------------- setting up next year (Setup wizard) ---------------- */
+.ny-steps { margin: 12px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 14px; }
+.ny-steps > li { padding-left: 2px; }
+.ny-steps > li > b { font-size: 14px; }
+.ny-steps .field-hint { margin: 2px 0 7px; }
+.ny-steps input[type="file"] { display: block; margin-bottom: 8px; }
+.ny-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ny-prompt summary, .ny-paste summary { cursor: pointer; font-size: 12.5px; color: var(--accent); font-weight: 600; }
+.ny-prompt-text {
+  margin-top: 8px; padding: 10px 12px; max-height: 320px; overflow: auto;
+  background: var(--bg); border: 1px solid var(--border-soft); border-radius: 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px; line-height: 1.5; white-space: pre-wrap;
+}
+.ny-paste textarea { margin-top: 8px; }
+.ny-counts { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.ny-count { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13.5px; }
+.ny-count-k { color: var(--muted); min-width: 160px; }
+
 </style>
 </head>
 <body class="home-active">
@@ -6084,13 +6103,23 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
   }
 
   // Plain-text-only copy (used by the "Copy plain text" button).
+  // Copy an arbitrary string (the new-year prompt on the Setup page).
+  function copyRaw(text) {
+    return copyText({ __raw: String(text == null ? '' : text) });
+  }
+
   function copyText(day) {
+    if (day && typeof day.__raw === 'string') return copyPlain(day.__raw);
     var text;
     try {
       text = buildText(day);
     } catch (e) {
       return Promise.resolve(false);
     }
+    return copyPlain(text);
+  }
+
+  function copyPlain(text) {
     if (typeof navigator === 'undefined' || typeof document === 'undefined') {
       return Promise.resolve(false);
     }
@@ -6138,6 +6167,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
     buildHTML: buildHTML,
     copy: copy,
     copyText: copyText,
+    copyRaw: copyRaw,
     copyAddOns: copyAddOns
   };
 
@@ -12160,41 +12190,112 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
     toast('Deleted ' + keys.length + ' saved day(s) — the app starts fresh');
   }
 
+  /* ------------------------------------------------------------------ */
+  /* handing the app to next year's chiefs                                */
+  /* Chief, 12/5/2026: "assume I'm not around anymore and they would need  */
+  /* to be able to." So the new year funnels through an AI assistant: one  */
+  /* prompt they can paste anywhere, last year's file as the template, and */
+  /* an upload that is checked before it replaces anything.                */
+  /* ------------------------------------------------------------------ */
+
+  var NEW_YEAR_PROMPT = [
+    'I help run the daily surgery schedule for our ophthalmology residency. We use an app',
+    'called Surg Schedule Builder. Everything it knows about an academic year lives in one',
+    'JSON configuration file, and I need you to build that file for the NEW academic year.',
+    '',
+    'I am attaching:',
+    '',
+    '1. surg-schedule-config.json — LAST year\'s file. This is the template. Keep the same',
+    '   shape, the same keys and the same conventions; change only what the new documents say.',
+    '2. The new year\'s residency block schedule (the first / second / third year weekly grids,',
+    '   the block-date tables underneath them, and the footnotes).',
+    '3. The CPEC surgical block schedule (attendings by week of the month). The COLOURS carry',
+    '   meaning: white = covered by Surg 1, yellow = Surg 5, green = Wills OR, tan = the Retina',
+    '   resident, and "private only" means no resident. (SP) = Stadium, (CH) = Cherry Hill.',
+    '   Starred times list the months that attending operates.',
+    '4. If I have them: the Cooper buddy call schedule, the call schedule showing Night Float',
+    '   week by week, and the "How to Surgical Schedule" document if the rules changed.',
+    '',
+    'Please do this:',
+    '',
+    '- Read every document carefully and transcribe it into the same JSON structure as the',
+    '  template. Required: ayLabel, ayStart, ayEnd (YYYY-MM-DD), and years.pgy2 / years.pgy3 /',
+    '  years.pgy4, each with residents, blockRanges and grid.',
+    '- Put footnote rules in that year\'s overrides list the way last year\'s file does',
+    '  (block, day, session, nth weeks, months, the replacement text and a note).',
+    '- Update cpecSheet, buddyCall, nfSchedule and the hierarchy only from the documents.',
+    '- Do not invent anything. Where a document does not cover something, keep last year\'s',
+    '  value and tell me at the end that you kept it.',
+    '- Give me the finished file as a download named surg-schedule-config.json, valid JSON,',
+    '  no comments, no trailing commas.',
+    '- Then write me a short summary: what you changed, what you kept from last year, and',
+    '  anything you could not read or were unsure about.',
+    '- Finally, check your own work: pick one weekday in the new year, tell me who the file',
+    '  says is Surg 1 through Surg 5, who is on consults and WER, and which clinics run. If I',
+    '  send you a schedule that actually went out that day, compare them line by line.',
+    '',
+    'Then I will load the file into the app: Setup -> Add the year, or "+ Add a year" on the',
+    'opening page. The app checks it before anything changes, so a bad file cannot break it.'
+  ].join('\n');
+
   function renderSetup() {
     var host = $('setupBody');
     if (!host) return;
     clearNode(host);
     var d = data();
 
-    // 1. How it works
-    var intro = refCard('Set up a new academic year');
+    // 1-3. The hand-off: one path, three steps.
+    var intro = refCard('Set up next academic year');
     intro.appendChild(el('p', {
       class: 'ref-para',
-      text: 'All schedule knowledge lives in one configuration object — the block schedules and ' +
-        'block dates, the CPEC surgical block sheet, Cooper buddy call, the Night Float schedule, ' +
-        'and the assignment hierarchy. Download it, edit or replace the data for the new academic ' +
-        'year, then upload it back. Uploaded configurations live only in this browser — nothing is sent anywhere.'
+      text: 'Everything the app knows about a year — the block schedules and block dates, the ' +
+        'CPEC surgical block sheet, Cooper buddy call, Night Float, and the assignment rules — ' +
+        'is one file. You do not have to write it: hand the new year’s documents to an AI ' +
+        'assistant with the prompt below and it will build the file for you. Nothing leaves ' +
+        'this browser, and an added year is checked before it replaces anything.'
     }));
-    host.appendChild(intro);
+    var steps = el('ol', { class: 'ny-steps' });
 
-    // 2. Download
-    var dl = refCard('Download current configuration');
-    dl.appendChild(el('p', {
-      class: 'field-hint setup-hint',
-      text: 'Saves the ACTIVE configuration (including any import) as surg-schedule-config.json.'
-    }));
-    dl.appendChild(el('button', {
-      type: 'button', class: 'btn btn-primary', text: 'Download configuration (JSON)',
+    var s1 = el('li', {}, [
+      el('b', { text: 'Download this year’s file' }),
+      el('div', { class: 'field-hint', text: 'It is the template — the new year keeps the same shape.' })
+    ]);
+    s1.appendChild(el('button', {
+      type: 'button', class: 'btn btn-small', text: 'Download surg-schedule-config.json',
       onclick: downloadConfig
     }));
-    host.appendChild(dl);
+    steps.appendChild(s1);
 
-    // 3. Upload (file input + paste alternative)
-    var up = refCard('Upload configuration');
-    up.appendChild(el('p', {
-      class: 'field-hint setup-hint',
-      text: 'Pick the edited JSON file — or paste its contents below. It is validated before it replaces anything.'
+    var s2 = el('li', {}, [
+      el('b', { text: 'Give an AI assistant the prompt and the documents' }),
+      el('div', {
+        class: 'field-hint',
+        text: 'Paste the prompt into Claude (or any assistant that reads PDFs), attach the file ' +
+          'from step 1, the new block schedule, the CPEC sheet, the buddy call and the call ' +
+          'schedule. It writes the new year’s file and checks itself against a day you know.'
+      })
+    ]);
+    var s2row = el('div', { class: 'ny-row' });
+    s2row.appendChild(el('button', {
+      type: 'button', class: 'btn btn-small btn-primary', text: 'Copy the prompt',
+      onclick: function () {
+        if (!window.ExportFmt || !window.ExportFmt.copyRaw) { toast('Copy is not available here — the prompt is below', false); return; }
+        window.ExportFmt.copyRaw(NEW_YEAR_PROMPT).then(function (ok) {
+          toast(ok ? 'Prompt copied — paste it with the documents' : 'Copy failed — select the prompt below and copy it', ok);
+        });
+      }
     }));
+    var showPrompt = el('details', { class: 'ny-prompt' });
+    showPrompt.appendChild(el('summary', { text: 'Read the prompt' }));
+    showPrompt.appendChild(el('pre', { class: 'ny-prompt-text', text: NEW_YEAR_PROMPT }));
+    s2row.appendChild(showPrompt);
+    s2.appendChild(s2row);
+    steps.appendChild(s2);
+
+    var s3 = el('li', {}, [
+      el('b', { text: 'Add the year it gives you back' }),
+      el('div', { class: 'field-hint', text: 'Checked, trial-rendered, and only then kept. It joins the Academic year picker on the opening page.' })
+    ]);
     var fileIn = el('input', { type: 'file', accept: '.json,application/json' });
     fileIn.addEventListener('change', function () {
       var f = fileIn.files && fileIn.files[0];
@@ -12211,20 +12312,55 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
       reader.onerror = function () { toast('Could not read the file', false); };
       reader.readAsText(f);
     });
-    up.appendChild(labeledField('Configuration file', fileIn));
-    var ta = el('textarea', { rows: '6', class: 'setup-paste', placeholder: '…or paste the configuration JSON here' });
-    up.appendChild(labeledField('Paste JSON', ta));
-    up.appendChild(el('button', {
-      type: 'button', class: 'btn', text: 'Apply pasted JSON',
+    s3.appendChild(fileIn);
+    var paste = el('details', { class: 'ny-paste' });
+    paste.appendChild(el('summary', { text: 'Or paste the JSON' }));
+    var ta = el('textarea', { rows: '6', class: 'setup-paste', placeholder: 'Paste the configuration JSON here' });
+    paste.appendChild(ta);
+    paste.appendChild(el('button', {
+      type: 'button', class: 'btn btn-small', text: 'Add this year',
       onclick: function () {
-        if (!trim(ta.value)) {
-          toast('Paste the configuration JSON first', false);
-          return;
-        }
-        importConfigText(ta.value);
+        if (!trim(ta.value)) { toast('Paste the configuration JSON first', false); return; }
+        if (importConfigText(ta.value)) ta.value = '';
       }
     }));
-    host.appendChild(up);
+    s3.appendChild(paste);
+    steps.appendChild(s3);
+
+    intro.appendChild(steps);
+    host.appendChild(intro);
+
+    // What the active year actually holds — the spot check after adding one.
+    var sum = refCard('What this year holds');
+    var counts = el('div', { class: 'ny-counts' });
+    function countRow(k, v) {
+      counts.appendChild(el('div', { class: 'ny-count' }, [
+        el('span', { class: 'ny-count-k', text: k }),
+        el('b', { text: String(v) })
+      ]));
+    }
+    countRow('Academic year', (d.ayLabel || '—') + (d.ayStart && d.ayEnd
+      ? ' · ' + fmtMDYY(parseISO(d.ayStart)) + ' – ' + fmtMDYY(parseISO(d.ayEnd)) : ''));
+    ['pgy2', 'pgy3', 'pgy4'].forEach(function (yk) {
+      var y = (d.years || {})[yk] || {};
+      countRow(((y.short || yk.toUpperCase()) + ' residents'),
+        (y.residents || []).length + ' · ' + (y.blockRanges || []).length + ' block ranges');
+    });
+    var cpecN = 0;
+    Object.keys((d.cpecSheet && d.cpecSheet.entries) || {}).forEach(function (n) {
+      Object.keys(d.cpecSheet.entries[n] || {}).forEach(function (wd) {
+        cpecN += (d.cpecSheet.entries[n][wd] || []).length;
+      });
+    });
+    countRow('CPEC sheet entries', cpecN);
+    countRow('Night Float weeks', ((d.nfSchedule && d.nfSchedule.ranges) || []).length);
+    countRow('Cooper buddy ranges', ((d.buddyCall && d.buddyCall.ranges) || []).length);
+    sum.appendChild(counts);
+    sum.appendChild(el('p', {
+      class: 'field-hint',
+      text: 'After adding a year, open a weekday in it and check Surg 1–5 and the clinics against a schedule that actually went out.'
+    }));
+    host.appendChild(sum);
 
     // 4. Active configuration status
     var status = refCard('Active configuration');
@@ -12869,7 +13005,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
     });
     box.appendChild(fileIn);
     box.appendChild(el('button', {
-      type: 'button', class: 'btn-link hy-setup', text: 'Download this year as a template, or paste JSON →',
+      type: 'button', class: 'btn-link hy-setup', text: 'Don’t have the file yet? How to make next year’s →',
       onclick: function () { enterApp(($('homeDate') && $('homeDate').value) || tomorrowISO(), 'setup'); }
     }));
     host.appendChild(box);
