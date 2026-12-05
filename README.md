@@ -170,6 +170,10 @@ docs/                 architecture & UI specs, the audit (AUDIT.md), screenshots
 
 ## New academic year
 
+**Handing the app on? Read [docs/NEW-YEAR.md](docs/NEW-YEAR.md)** — it walks
+the next chiefs through building the new year from the source documents with
+an AI assistant, assuming nobody from the current team is around to ask.
+
 Every schedule fact is data, not code. The easiest path is the in-app
 **Setup page** (Home → "Set up a new year", or the ⋯ menu → "Setup / new
 year"): download the active configuration as `surg-schedule-config.json`,

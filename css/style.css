@@ -1763,3 +1763,22 @@ select.imp-type.unset { border-color: var(--amber-border); background: var(--amb
 .year-label { font-size: 14px; }
 .year-row .field-hint { margin: 0; }
 .year-act, .year-on { margin-left: auto; }
+
+/* ---------------- setting up next year (Setup wizard) ---------------- */
+.ny-steps { margin: 12px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 14px; }
+.ny-steps > li { padding-left: 2px; }
+.ny-steps > li > b { font-size: 14px; }
+.ny-steps .field-hint { margin: 2px 0 7px; }
+.ny-steps input[type="file"] { display: block; margin-bottom: 8px; }
+.ny-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ny-prompt summary, .ny-paste summary { cursor: pointer; font-size: 12.5px; color: var(--accent); font-weight: 600; }
+.ny-prompt-text {
+  margin-top: 8px; padding: 10px 12px; max-height: 320px; overflow: auto;
+  background: var(--bg); border: 1px solid var(--border-soft); border-radius: 7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px; line-height: 1.5; white-space: pre-wrap;
+}
+.ny-paste textarea { margin-top: 8px; }
+.ny-counts { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.ny-count { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13.5px; }
+.ny-count-k { color: var(--muted); min-width: 160px; }

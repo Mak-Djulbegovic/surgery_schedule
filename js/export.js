@@ -640,13 +640,23 @@
   }
 
   // Plain-text-only copy (used by the "Copy plain text" button).
+  // Copy an arbitrary string (the new-year prompt on the Setup page).
+  function copyRaw(text) {
+    return copyText({ __raw: String(text == null ? '' : text) });
+  }
+
   function copyText(day) {
+    if (day && typeof day.__raw === 'string') return copyPlain(day.__raw);
     var text;
     try {
       text = buildText(day);
     } catch (e) {
       return Promise.resolve(false);
     }
+    return copyPlain(text);
+  }
+
+  function copyPlain(text) {
     if (typeof navigator === 'undefined' || typeof document === 'undefined') {
       return Promise.resolve(false);
     }
@@ -694,6 +704,7 @@
     buildHTML: buildHTML,
     copy: copy,
     copyText: copyText,
+    copyRaw: copyRaw,
     copyAddOns: copyAddOns
   };
 
