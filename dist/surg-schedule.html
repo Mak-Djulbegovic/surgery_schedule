@@ -1746,6 +1746,32 @@ select.imp-type.unset { border-color: var(--amber-border); background: var(--amb
 .rules-link-text { font-size: 13px; color: var(--muted); }
 .tab-rules { font-weight: 700; }
 
+/* ---------------- the academic-year picker on the landing page ------- */
+.home-year { margin-bottom: 14px; }
+.hy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.hy-row .field-label { margin: 0; }
+.hy-select { font-size: 14px; font-weight: 600; padding: 6px 8px; max-width: 100%; }
+.hy-current { font-size: 15px; }
+.hy-add { margin-left: auto; }
+.hy-box {
+  margin-top: 10px; padding: 12px;
+  border: 1px dashed var(--border); border-radius: 8px; background: var(--bg);
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+}
+.hy-box .field-hint { margin: 0; }
+.hy-setup { padding-left: 0; }
+
+/* the same library, managed on Setup */
+.year-lib { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.year-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 8px 10px; border: 1px solid var(--border-soft); border-radius: 7px;
+}
+.year-row.on { border-color: var(--accent-border); background: var(--accent-soft); }
+.year-label { font-size: 14px; }
+.year-row .field-hint { margin: 0; }
+.year-act, .year-on { margin-left: auto; }
+
 </style>
 </head>
 <body class="home-active">
@@ -1770,6 +1796,7 @@ select.imp-type.unset { border-color: var(--amber-border); background: var(--amb
   <div class="home-body">
     <section class="home-card" aria-label="Start a schedule">
       <div class="home-start">
+        <div class="home-year" id="homeYear"></div>
         <button type="button" class="home-resume hidden" id="homeResume"></button>
         <label class="date-field home-date-field">
           <span class="field-label">Schedule date</span>
@@ -11753,6 +11780,164 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
 
   // Minimal validation for an uploaded configuration object. Returns an
   // error string, or null when the object is usable.
+  /* ------------------------------------------------------------------ */
+  /* the academic-year library                                            */
+  /* Chief, 12/5/2026: "select the year and then we can say which AY year */
+  /* to use ... allow the person to upload a new academic year." The       */
+  /* built-in year is always offered; uploaded years are kept side by side */
+  /* in this browser so next year's chiefs add theirs without losing ours. */
+  /* ------------------------------------------------------------------ */
+
+  var YEAR_LIB_KEY = 'surgsched:v1:yearLib';
+  var ACTIVE_YEAR_KEY = 'surgsched:v1:activeYear';
+  var BUILTIN_YEAR_ID = 'builtin';
+
+  function loadYearLib() {
+    try {
+      var o = JSON.parse(lsGet(YEAR_LIB_KEY) || '{}');
+      return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+    } catch (e) { return {}; }
+  }
+
+  function saveYearLib(lib) {
+    try { lsSet(YEAR_LIB_KEY, JSON.stringify(lib)); } catch (e) { }
+  }
+
+  // A stable id from the year itself, so re-uploading the same year
+  // replaces it instead of piling up duplicates.
+  function yearIdFor(obj) {
+    var base = String((obj && (obj.ayLabel || obj.ayStart)) || 'year')
+      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return (base || 'year') + '-' + String((obj && obj.ayStart) || '');
+  }
+
+  // [{ id, label, ayStart, ayEnd, builtin }] — built-in first, then by start
+  function yearChoices() {
+    var out = [{
+      id: BUILTIN_YEAR_ID,
+      label: (BUILTIN_DATA && BUILTIN_DATA.ayLabel) || 'Built-in year',
+      ayStart: BUILTIN_DATA && BUILTIN_DATA.ayStart,
+      ayEnd: BUILTIN_DATA && BUILTIN_DATA.ayEnd,
+      builtin: true
+    }];
+    var lib = loadYearLib();
+    Object.keys(lib).forEach(function (id) {
+      var e = lib[id];
+      if (!e || typeof e !== 'object') return;
+      out.push({
+        id: id, label: e.label || id, ayStart: e.ayStart, ayEnd: e.ayEnd, builtin: false
+      });
+    });
+    return out.slice(0, 1).concat(out.slice(1).sort(function (a, b) {
+      return String(a.ayStart || '') < String(b.ayStart || '') ? -1 : 1;
+    }));
+  }
+
+  function activeYearId() {
+    var id = lsGet(ACTIVE_YEAR_KEY);
+    if (!id || id === BUILTIN_YEAR_ID) return BUILTIN_YEAR_ID;
+    return loadYearLib()[id] ? id : BUILTIN_YEAR_ID;
+  }
+
+  // Both date pickers follow the active year; a date outside it moves to
+  // tomorrow when that falls inside, else to the year's first day.
+  function clampDatesToYear() {
+    var d = data();
+    var lo = d.ayStart, hi = d.ayEnd;
+    if (!lo || !hi) return;
+    [$('datePicker'), $('homeDate')].forEach(function (inp) {
+      if (!inp) return;
+      inp.min = lo;
+      inp.max = hi;
+      if (inp.value && (inp.value < lo || inp.value > hi)) {
+        var t = tomorrowISO();
+        inp.value = (t >= lo && t <= hi) ? t : lo;
+      }
+    });
+  }
+
+  // Switch the app to a year in the library (or back to the built-in one).
+  // Same trial-render guard as an import: a year that crashes a renderer is
+  // never left active.
+  function applyYear(id, quiet) {
+    var prevData = window.SCHED_DATA;
+    var prevUsing = usingOverride;
+    var next = BUILTIN_DATA;
+    var entry = null;
+    if (id && id !== BUILTIN_YEAR_ID) {
+      entry = loadYearLib()[id];
+      if (!entry) { toast('That academic year is no longer stored in this browser', false); return false; }
+      try {
+        next = JSON.parse(entry.json);
+      } catch (e) {
+        toast('Stored year could not be read — ' + ((e && e.message) || e), false);
+        return false;
+      }
+      var err = validateConfig(next);
+      if (err) { toast('Stored year is invalid — ' + err, false); return false; }
+    }
+    window.SCHED_DATA = next;
+    usingOverride = id !== BUILTIN_YEAR_ID;
+    try {
+      rerenderEverything();
+    } catch (e2) {
+      window.SCHED_DATA = prevData;
+      usingOverride = prevUsing;
+      try { rerenderEverything(); } catch (e3) { }
+      toast('That year breaks the app (' + ((e2 && e2.message) || e2) + ') — staying on the previous one', false);
+      return false;
+    }
+    if (id === BUILTIN_YEAR_ID) lsRemove(DATA_OVERRIDE_KEY);
+    else lsSet(DATA_OVERRIDE_KEY, entry.json);
+    lsSet(ACTIVE_YEAR_KEY, id || BUILTIN_YEAR_ID);
+    overrideBootError = null;
+    clampDatesToYear();
+    updateHomeCreate();
+    if (!quiet) toast('Using ' + (data().ayLabel || 'the selected year'));
+    return true;
+  }
+
+  // Put a validated config in the library and switch to it.
+  function addYearToLibrary(obj) {
+    var id = yearIdFor(obj);
+    var lib = loadYearLib();
+    lib[id] = {
+      id: id,
+      label: obj.ayLabel || id,
+      ayStart: obj.ayStart,
+      ayEnd: obj.ayEnd,
+      addedAt: new Date().toISOString(),
+      json: JSON.stringify(obj)
+    };
+    saveYearLib(lib);
+    lsSet(ACTIVE_YEAR_KEY, id);
+    return id;
+  }
+
+  function removeYear(id) {
+    if (!id || id === BUILTIN_YEAR_ID) return;
+    var lib = loadYearLib();
+    var label = (lib[id] && lib[id].label) || 'that year';
+    if (!window.confirm('Remove ' + label + ' from this browser? Schedules you saved are not touched.')) return;
+    delete lib[id];
+    saveYearLib(lib);
+    if (activeYearId() === id || lsGet(ACTIVE_YEAR_KEY) === id) applyYear(BUILTIN_YEAR_ID, true);
+    renderSetup();
+    renderHome();
+    toast(label + ' removed — ' + (data().ayLabel || 'built-in year') + ' is in use');
+  }
+
+  // A year imported before the library existed is adopted into it once.
+  function migrateOverrideToLibrary() {
+    var raw = lsGet(DATA_OVERRIDE_KEY);
+    if (!raw || lsGet(ACTIVE_YEAR_KEY)) return;
+    try {
+      var obj = JSON.parse(raw);
+      if (validateConfig(obj)) return;
+      addYearToLibrary(obj);
+    } catch (e) { }
+  }
+
   function validateConfig(obj) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return 'not a JSON object';
     if (typeof obj.ayStart !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(obj.ayStart)) {
@@ -11878,9 +12063,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
       return false;
     }
     lsSet(DATA_OVERRIDE_KEY, JSON.stringify(obj));
+    addYearToLibrary(obj); // kept alongside the other years, and made active
     overrideBootError = null;
+    clampDatesToYear();
     renderSetup(); // the status card may still show a stale failed-load notice
-    toast('Configuration imported — now using ' + (obj.ayLabel || 'the uploaded data') + ' (this browser only)');
+    renderHome();
+    toast('Added ' + (obj.ayLabel || 'the uploaded year') + ' — now in use (this browser only)');
     return true;
   }
 
@@ -12005,13 +12193,37 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
         ? 'Imported (' + (d.ayLabel || 'no ayLabel') + ') — stored in this browser'
         : 'Built-in ' + (d.ayLabel || '')
     }));
-    if (usingOverride) {
-      line.appendChild(el('button', {
-        type: 'button', class: 'btn btn-small', text: 'Remove imported configuration',
-        onclick: removeOverride
-      }));
-    }
     status.appendChild(line);
+
+    // Every academic year this browser holds — switch or remove.
+    var choices = yearChoices();
+    var active = activeYearId();
+    var lib = el('div', { class: 'year-lib' });
+    choices.forEach(function (c) {
+      var row = el('div', { class: 'year-row' + (c.id === active ? ' on' : '') });
+      row.appendChild(el('b', { class: 'year-label', text: c.label }));
+      row.appendChild(el('span', {
+        class: 'field-hint',
+        text: (c.ayStart && c.ayEnd ? fmtMDYY(parseISO(c.ayStart)) + ' – ' + fmtMDYY(parseISO(c.ayEnd)) : '') +
+          (c.builtin ? ' · built in' : '')
+      }));
+      if (c.id === active) {
+        row.appendChild(el('span', { class: 'chip chip-day year-on', text: 'In use' }));
+      } else {
+        row.appendChild(el('button', {
+          type: 'button', class: 'btn btn-small year-act', text: 'Use this year',
+          onclick: function () { applyYear(c.id); }
+        }));
+      }
+      if (!c.builtin) {
+        row.appendChild(el('button', {
+          type: 'button', class: 'btn-icon danger', title: 'Remove this year', text: '×',
+          onclick: function () { removeYear(c.id); }
+        }));
+      }
+      lib.appendChild(row);
+    });
+    status.appendChild(lib);
     // A stored override that failed to load at boot (corrupt JSON, failed
     // validation, or a render crash) is otherwise invisible: the status says
     // "Built-in" while the dead blob persists and re-warns on every boot.
@@ -12558,9 +12770,74 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
     renderHomePreview(valid ? v : '');
   }
 
+  var addYearOpen = false;
+
+  // The year picker that opens the app: which academic year the block
+  // schedules come from, and the way to add next year's.
+  function renderHomeYear() {
+    var host = $('homeYear');
+    if (!host) return;
+    clearNode(host);
+    var choices = yearChoices();
+    var active = activeYearId();
+
+    var row = el('div', { class: 'hy-row' });
+    row.appendChild(el('span', { class: 'field-label', text: 'Academic year' }));
+    if (choices.length > 1) {
+      var sel = el('select', { class: 'hy-select' });
+      choices.forEach(function (c) {
+        var o = el('option', { value: c.id, text: c.label + (c.builtin ? ' · built in' : '') });
+        if (c.id === active) o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.addEventListener('change', function () { applyYear(sel.value); });
+      row.appendChild(sel);
+    } else {
+      row.appendChild(el('b', { class: 'hy-current', text: choices[0].label }));
+    }
+    row.appendChild(el('button', {
+      type: 'button', class: 'btn-link hy-add',
+      text: addYearOpen ? 'Cancel' : '+ Add a year',
+      onclick: function () { addYearOpen = !addYearOpen; renderHomeYear(); }
+    }));
+    host.appendChild(row);
+
+    if (!addYearOpen) return;
+
+    var box = el('div', { class: 'hy-box' });
+    box.appendChild(el('p', {
+      class: 'field-hint',
+      text: 'Upload the configuration file for another academic year — the block schedules, ' +
+        'call schedule, CPEC sheet and rules in one JSON file. Download the current one from ' +
+        'Setup to use as the template. It is checked before anything changes, and it stays in this browser.'
+    }));
+    var fileIn = el('input', { type: 'file', accept: '.json,application/json' });
+    fileIn.addEventListener('change', function () {
+      var f = fileIn.files && fileIn.files[0];
+      if (!f) return;
+      if (typeof FileReader === 'undefined') { toast('This browser cannot read files — use Setup to paste it', false); return; }
+      var reader = new FileReader();
+      reader.onload = function () {
+        if (importConfigText(reader.result)) addYearOpen = false;
+        fileIn.value = '';
+        renderHomeYear();
+      };
+      reader.onerror = function () { toast('Could not read the file', false); };
+      reader.readAsText(f);
+    });
+    box.appendChild(fileIn);
+    box.appendChild(el('button', {
+      type: 'button', class: 'btn-link hy-setup', text: 'Download this year as a template, or paste JSON →',
+      onclick: function () { enterApp(($('homeDate') && $('homeDate').value) || tomorrowISO(), 'setup'); }
+    }));
+    host.appendChild(box);
+  }
+
   function renderHome() {
     var hd = $('homeDate');
     if (hd && !hd.value) hd.value = tomorrowISO();
+    renderHomeYear();
+    clampDatesToYear();
     var ay = $('homeAy');
     if (ay) ay.textContent = data().ayLabel || '';
     var q = $('homeQuote');
@@ -12725,6 +13002,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
     // Capture the built-in data object (for 'Remove imported configuration'),
     // then apply any stored override BEFORE the first render (UISPEC5 §E).
     BUILTIN_DATA = window.SCHED_DATA;
+    migrateOverrideToLibrary();
     applyStoredOverrideAtBoot();
 
     var dp = $('datePicker');

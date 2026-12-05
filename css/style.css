@@ -1737,3 +1737,29 @@ select.imp-type.unset { border-color: var(--amber-border); background: var(--amb
 .rules-link { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }
 .rules-link-text { font-size: 13px; color: var(--muted); }
 .tab-rules { font-weight: 700; }
+
+/* ---------------- the academic-year picker on the landing page ------- */
+.home-year { margin-bottom: 14px; }
+.hy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.hy-row .field-label { margin: 0; }
+.hy-select { font-size: 14px; font-weight: 600; padding: 6px 8px; max-width: 100%; }
+.hy-current { font-size: 15px; }
+.hy-add { margin-left: auto; }
+.hy-box {
+  margin-top: 10px; padding: 12px;
+  border: 1px dashed var(--border); border-radius: 8px; background: var(--bg);
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+}
+.hy-box .field-hint { margin: 0; }
+.hy-setup { padding-left: 0; }
+
+/* the same library, managed on Setup */
+.year-lib { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.year-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 8px 10px; border: 1px solid var(--border-soft); border-radius: 7px;
+}
+.year-row.on { border-color: var(--accent-border); background: var(--accent-soft); }
+.year-label { font-size: 14px; }
+.year-row .field-hint { margin: 0; }
+.year-act, .year-on { margin-left: auto; }
