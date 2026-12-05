@@ -18,7 +18,8 @@ let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 html = html.replace(/<link rel="stylesheet" href="css\/style\.css(?:\?[^"]*)?">/, () =>
   '<style>\n' + fs.readFileSync(path.join(root, 'css', 'style.css'), 'utf8') + '\n</style>');
 
-html = html.replace(/<script src="js\/([a-z]+)\.js(?:\?[^"]*)?"><\/script>/g, (m, name) =>
+// js/app.js and js/years/ay2027-2028.js alike
+html = html.replace(/<script src="js\/([a-z0-9/_-]+)\.js(?:\?[^"]*)?"><\/script>/g, (m, name) =>
   '<script>\n' + fs.readFileSync(path.join(root, 'js', name + '.js'), 'utf8') + '\n</script>');
 
 if (bare) {

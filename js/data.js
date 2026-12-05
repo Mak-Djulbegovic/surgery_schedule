@@ -708,5 +708,11 @@ const SCHED_DATA = {
   }
 };
 
-if (typeof window !== 'undefined') window.SCHED_DATA = SCHED_DATA;
+// Years that ship WITH the app. Each extra academic year is its own file in
+// js/years/ that pushes onto this list, so a new year appears in the picker
+// with nothing to upload — see docs/NEW-YEAR.md.
+if (typeof window !== 'undefined') {
+  window.SCHED_DATA = SCHED_DATA;
+  window.SCHED_YEARS = (window.SCHED_YEARS || []).concat([SCHED_DATA]);
+}
 if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA;

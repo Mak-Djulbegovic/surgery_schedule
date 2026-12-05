@@ -4935,6 +4935,24 @@
   var ACTIVE_YEAR_KEY = 'surgsched:v1:activeYear';
   var BUILTIN_YEAR_ID = 'builtin';
 
+  // Years that ship with the app (js/data.js, plus any js/years/*.js). The
+  // first is the built-in default; the rest are selectable with nothing to
+  // upload — chief, 12/5/2026: the JSON round-trip "may be a little bit
+  // complicated too".
+  function shippedYears() {
+    var list = (typeof window !== 'undefined' && window.SCHED_YEARS) || [];
+    if (!list.length && BUILTIN_DATA) list = [BUILTIN_DATA];
+    return list;
+  }
+
+  function shippedYearId(obj) { return 'shipped:' + String((obj && obj.ayStart) || ''); }
+
+  function shippedYearById(id) {
+    var hit = null;
+    shippedYears().forEach(function (y) { if (shippedYearId(y) === id) hit = y; });
+    return hit;
+  }
+
   function loadYearLib() {
     try {
       var o = JSON.parse(lsGet(YEAR_LIB_KEY) || '{}');
@@ -4956,13 +4974,27 @@
 
   // [{ id, label, ayStart, ayEnd, builtin }] — built-in first, then by start
   function yearChoices() {
-    var out = [{
-      id: BUILTIN_YEAR_ID,
-      label: (BUILTIN_DATA && BUILTIN_DATA.ayLabel) || 'Built-in year',
-      ayStart: BUILTIN_DATA && BUILTIN_DATA.ayStart,
-      ayEnd: BUILTIN_DATA && BUILTIN_DATA.ayEnd,
-      builtin: true
-    }];
+    var out = [];
+    var seen = {};
+    shippedYears().forEach(function (y, i) {
+      if (!y || !y.ayStart) return;
+      var id = i === 0 ? BUILTIN_YEAR_ID : shippedYearId(y);
+      if (seen[id]) return;
+      seen[id] = true;
+      out.push({
+        id: id, label: y.ayLabel || y.ayStart, ayStart: y.ayStart, ayEnd: y.ayEnd,
+        builtin: true, shipped: true
+      });
+    });
+    if (!out.length) {
+      out.push({
+        id: BUILTIN_YEAR_ID,
+        label: (BUILTIN_DATA && BUILTIN_DATA.ayLabel) || 'Built-in year',
+        ayStart: BUILTIN_DATA && BUILTIN_DATA.ayStart,
+        ayEnd: BUILTIN_DATA && BUILTIN_DATA.ayEnd,
+        builtin: true, shipped: true
+      });
+    }
     var lib = loadYearLib();
     Object.keys(lib).forEach(function (id) {
       var e = lib[id];
@@ -4979,6 +5011,7 @@
   function activeYearId() {
     var id = lsGet(ACTIVE_YEAR_KEY);
     if (!id || id === BUILTIN_YEAR_ID) return BUILTIN_YEAR_ID;
+    if (shippedYearById(id)) return id;
     return loadYearLib()[id] ? id : BUILTIN_YEAR_ID;
   }
 
@@ -5007,7 +5040,10 @@
     var prevUsing = usingOverride;
     var next = BUILTIN_DATA;
     var entry = null;
-    if (id && id !== BUILTIN_YEAR_ID) {
+    var shipped = id && id !== BUILTIN_YEAR_ID ? shippedYearById(id) : null;
+    if (shipped) {
+      next = shipped;
+    } else if (id && id !== BUILTIN_YEAR_ID) {
       entry = loadYearLib()[id];
       if (!entry) { toast('That academic year is no longer stored in this browser', false); return false; }
       try {
@@ -5020,7 +5056,7 @@
       if (err) { toast('Stored year is invalid — ' + err, false); return false; }
     }
     window.SCHED_DATA = next;
-    usingOverride = id !== BUILTIN_YEAR_ID;
+    usingOverride = !!(id && id !== BUILTIN_YEAR_ID && !shipped);
     try {
       rerenderEverything();
     } catch (e2) {
@@ -5030,7 +5066,7 @@
       toast('That year breaks the app (' + ((e2 && e2.message) || e2) + ') — staying on the previous one', false);
       return false;
     }
-    if (id === BUILTIN_YEAR_ID) lsRemove(DATA_OVERRIDE_KEY);
+    if (id === BUILTIN_YEAR_ID || shipped) lsRemove(DATA_OVERRIDE_KEY);
     else lsSet(DATA_OVERRIDE_KEY, entry.json);
     lsSet(ACTIVE_YEAR_KEY, id || BUILTIN_YEAR_ID);
     overrideBootError = null;
@@ -5348,7 +5384,7 @@
       row.appendChild(el('span', {
         class: 'field-hint',
         text: (c.ayStart && c.ayEnd ? fmtMDYY(parseISO(c.ayStart)) + ' – ' + fmtMDYY(parseISO(c.ayEnd)) : '') +
-          (c.builtin ? ' · built in' : '')
+          (c.shipped ? ' · comes with the app' : ' · added in this browser')
       }));
       if (c.id === active) {
         row.appendChild(el('span', { class: 'chip chip-day year-on', text: 'In use' }));
@@ -5929,7 +5965,7 @@
     if (choices.length > 1) {
       var sel = el('select', { class: 'hy-select' });
       choices.forEach(function (c) {
-        var o = el('option', { value: c.id, text: c.label + (c.builtin ? ' · built in' : '') });
+        var o = el('option', { value: c.id, text: c.label + (c.shipped ? '' : ' · added here') });
         if (c.id === active) o.selected = true;
         sel.appendChild(o);
       });
@@ -6146,7 +6182,10 @@
     // then apply any stored override BEFORE the first render (UISPEC5 §E).
     BUILTIN_DATA = window.SCHED_DATA;
     migrateOverrideToLibrary();
-    applyStoredOverrideAtBoot();
+    var bootYear = lsGet(ACTIVE_YEAR_KEY);
+    var bootShipped = bootYear && bootYear !== BUILTIN_YEAR_ID ? shippedYearById(bootYear) : null;
+    if (bootShipped) window.SCHED_DATA = bootShipped;
+    else applyStoredOverrideAtBoot();
 
     var dp = $('datePicker');
     var initial = tomorrowISO();
