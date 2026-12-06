@@ -364,9 +364,21 @@
   /*   Cornea PM (Meghpara, 28 x 2): Parekh, Bair + 1 procedure @ 12:30  */
   /*   Neuro AM/PM (Sergott): Marshall · CPEC PO: … · app: 'Cornea PM (29x3): X' */
   /* ------------------------------------------------------------------ */
+  // Post-op rows — 'CPEC PO', 'Glaucoma PO', 'Cornea PO', 'Plastics PO' —
+  // also as typed by hand: 'Glaucoma POs', 'Cornea post-ops', 'Oculoplastics PO'.
+  var PO_LABELS = {
+    cpec: 'CPEC PO', glaucoma: 'Glaucoma PO', cornea: 'Cornea PO',
+    plastics: 'Plastics PO', oculoplastics: 'Plastics PO'
+  };
+  function postOpLabelOf(low) {
+    var m = /^(cpec|glaucoma|cornea|plastics|oculoplastics)\s+(?:pos?|post[\s-]?ops?)$/.exec(low);
+    return m ? PO_LABELS[m[1]] : '';
+  }
+
   function clinicLabelOf(label, clinics) {
     var low = label.toLowerCase();
-    if (low === 'cpec po') return 'CPEC PO';
+    var po = postOpLabelOf(low);
+    if (po) return po;
     if (!clinics) return label; // no clinic list given: take the label as typed
     var keys = Object.keys(clinics);
     for (var i = 0; i < keys.length; i++) if (keys[i].toLowerCase() === low) return keys[i];
@@ -395,7 +407,7 @@
     var label = clinicLabelOf(rawLabel, clinics);
     if (!label) return { notClinic: rawLabel };
     if (!sessions.length) {
-      if (label === 'CPEC PO') sessions = ['day'];
+      if (/ PO$/.test(label)) sessions = ['day']; // post-op rows: no AM/PM
       else {
         var grp = (clinics && clinics[label]) || {};
         sessions = ['am', 'pm'].filter(function (s) { return (grp[s] || []).length; });

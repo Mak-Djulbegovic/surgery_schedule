@@ -2263,6 +2263,15 @@
     return out;
   }
 
+  // The post-op rows at the top of the Clinics card. Same labels, same order
+  // as js/export.js POST_OP_LABELS (the copied schedule lists them first).
+  var POST_OP_ROWS = [
+    { label: 'CPEC PO', sub: 'daily post-op checks — typically the operating PGY-4s' },
+    { label: 'Glaucoma PO' },
+    { label: 'Cornea PO' },
+    { label: 'Plastics PO' }
+  ];
+
   // One Clinics-card row. session 'am'/'pm' gets the usual badge; the
   // standing 'day' session (CPEC PO, UISPEC5 §C) renders no badge — its
   // export line carries no session suffix either.
@@ -2308,7 +2317,7 @@
     row.appendChild(chips);
 
     var countIn = el('input', {
-      type: 'text', class: 'clinic-count', placeholder: 'e.g. 29x3',
+      type: 'text', class: 'clinic-count', placeholder: opts.countPlaceholder || 'e.g. 29x3',
       value: (cc && cc.count) || ''
     });
     countIn.addEventListener('input', function () {
@@ -2337,12 +2346,18 @@
     clearNode(host);
     updateDressBanner();
 
-    // Standing CPEC PO row (UISPEC5 §C) — always shown, staffed manually
-    // (typically the operating PGY-4s); it reaches the output only once
-    // staffed or counted. Stored under 'CPEC PO|day' end-to-end.
-    host.appendChild(clinicRowEl('CPEC PO', 'day', {
-      standing: true, subLabel: 'daily post-op checks — typically the operating PGY-4s'
-    }));
+    // Standing post-op rows (UISPEC5 §C; Glaucoma / Cornea / Plastics added
+    // 12/2026) — always shown, together, above the clinic sessions, staffed
+    // manually; each reaches the output only once staffed or counted, and
+    // prints at the top of Clinics in this order. Stored under
+    // '<label>|day' end-to-end.
+    host.appendChild(el('div', { class: 'clinic-group-h', text: 'Post-ops' }));
+    POST_OP_ROWS.forEach(function (po) {
+      host.appendChild(clinicRowEl(po.label, 'day', {
+        standing: true, subLabel: po.sub || '', countPlaceholder: '# post-ops'
+      }));
+    });
+    host.appendChild(el('div', { class: 'clinic-group-h', text: 'Clinic sessions' }));
 
     var clinics = App.roster.clinics || {};
     var labels = Object.keys(clinics).sort();

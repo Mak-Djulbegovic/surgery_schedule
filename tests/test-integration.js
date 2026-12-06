@@ -33,6 +33,7 @@ var DATA = require(path.join(__dirname, '..', 'js', 'data.js'));
 var Engine = require(path.join(__dirname, '..', 'js', 'engine.js'));
 var Assign = require(path.join(__dirname, '..', 'js', 'assign.js'));
 var ExportFmt = require(path.join(__dirname, '..', 'js', 'export.js'));
+var Status = require(path.join(__dirname, '..', 'js', 'status.js'));
 
 var failures = 0;
 var checks = 0;
@@ -393,6 +394,55 @@ dayPOEmpty.clinicCounts['CPEC PO|day'] = { count: '', extra: '' };
 dayPOEmpty.clinicStaffOverrides = { 'CPEC PO|day': { removed: [], added: [] } };
 ok(ExportFmt.buildText(dayPOEmpty).indexOf('CPEC PO') === -1,
   'text: unstaffed/uncounted CPEC PO row never prints');
+
+// Glaucoma / Cornea / Plastics PO (12/2026): the same 'day' rows. Post-ops
+// print FIRST under Clinics, as a group, in the Clinics tab's order (CPEC,
+// Glaucoma, Cornea, Plastics) — whatever order they were entered in — then
+// the clinics alphabetically.
+var dayPOs = JSON.parse(JSON.stringify(day));
+dayPOs.roster = roster;
+dayPOs.clinicStaffOverrides = {
+  'Plastics PO|day': { removed: [], added: ['Momenaei'] },
+  'Cornea PO|day': { removed: [], added: ['Williamson'] },
+  'Glaucoma PO|day': { removed: [], added: ['Bair', 'Nahar'] },
+  'CPEC PO|day': { removed: [], added: ['Cheng'] }
+};
+dayPOs.clinicCounts['Glaucoma PO|day'] = { count: '3', extra: '' };
+dayPOs.clinicCounts['Plastics PO|day'] = { count: '', extra: 'Bilyk pts' };
+var textPOs = ExportFmt.buildText(dayPOs).split('\n');
+var poLines = ['CPEC PO: **Cheng**', 'Glaucoma PO (3): **Bair, Nahar**',
+  'Cornea PO: **Williamson**', 'Plastics PO (Bilyk pts): **Momenaei**'];
+poLines.forEach(function (ln) {
+  ok(textPOs.indexOf(ln) !== -1, 'post-ops: prints exactly ' + JSON.stringify(ln));
+});
+var poAt = poLines.map(function (ln) { return textPOs.indexOf(ln); });
+ok(poAt[0] < poAt[1] && poAt[1] < poAt[2] && poAt[2] < poAt[3] &&
+   poAt[3] - poAt[0] === 3, 'post-ops: one group, in Clinics-tab order — got ' + JSON.stringify(poAt));
+var firstClinicAt = textPOs.indexOf('Cornea PM (29x3): **Momenaei, Williamson, Aguwa**');
+ok(firstClinicAt > poAt[3], 'post-ops: printed above the clinic sessions');
+ok(textPOs.join('\n').indexOf('Glaucoma PO AM') === -1 && textPOs.join('\n').indexOf('Cornea PO PM') === -1,
+  'post-ops: no session suffix on any post-op line');
+contains(ExportFmt.buildHTML(dayPOs), 'Glaucoma PO (3): <b>Bair, Nahar</b>', 'html: Glaucoma PO line');
+
+// Empty post-op rows (as the Clinics tab leaves them) never print.
+var dayPOsEmpty = JSON.parse(JSON.stringify(day));
+dayPOsEmpty.roster = roster;
+['Glaucoma PO', 'Cornea PO', 'Plastics PO'].forEach(function (l) {
+  dayPOsEmpty.clinicCounts[l + '|day'] = { count: '', extra: '' };
+  dayPOsEmpty.clinicStaffOverrides = dayPOsEmpty.clinicStaffOverrides || {};
+  dayPOsEmpty.clinicStaffOverrides[l + '|day'] = { removed: [], added: [] };
+});
+ok(!/ PO\b/.test(ExportFmt.buildText(dayPOsEmpty)), 'post-ops: empty Glaucoma/Cornea/Plastics PO rows never print');
+
+// The board never counts a post-op row as a session: listing Bair on
+// Glaucoma PO leaves Bair's AM/PM exactly as the block schedule has them.
+var bPO = Status.build(roster, dayPOs, DATA);
+var bNo = Status.build(roster, day, DATA);
+ok(JSON.stringify(bPO.base['Bair']) === JSON.stringify(bNo.base['Bair']),
+  'post-ops: listing a resident on Glaucoma PO does not change their AM/PM');
+eq(bPO.needs.filter(function (n) { return n.type === 'clinic'; }).length,
+   bNo.needs.filter(function (n) { return n.type === 'clinic'; }).length,
+  'post-ops: post-op rows add no clinic gaps');
 
 // Empty JHN section renders '-none'
 var day2 = JSON.parse(JSON.stringify(day));

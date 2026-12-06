@@ -392,6 +392,14 @@
   // session suffix: 'CPEC PO (…): **names**'. Labels are collected from the
   // roster clinics plus any count OR staff-override key, so a clinic that is
   // only staffed manually (no roster group, no count yet) still prints.
+  // Post-op rows print first, as a group, in the Clinics tab's order — the
+  // sent schedules list 'CPEC PO' at the top of Clinics. Any other '… PO'
+  // label follows them; then the clinics, alphabetically.
+  var POST_OP_LABELS = ['CPEC PO', 'Glaucoma PO', 'Cornea PO', 'Plastics PO'];
+  function isPostOpLabel(label) {
+    return POST_OP_LABELS.indexOf(label) !== -1 || / PO$/.test(label);
+  }
+
   function clinicLines(day, roster) {
     var clinics = roster.clinics || {};
     var counts = day.clinicCounts || {};
@@ -402,6 +410,9 @@
       if (label && labels.indexOf(label) === -1) labels.push(label);
     });
     labels.sort();
+    var known = POST_OP_LABELS.filter(function (l) { return labels.indexOf(l) !== -1; });
+    var otherPO = labels.filter(function (l) { return isPostOpLabel(l) && known.indexOf(l) === -1; });
+    labels = known.concat(otherPO, labels.filter(function (l) { return !isPostOpLabel(l); }));
     var lines = [];
     labels.forEach(function (label) {
       ['day', 'am', 'pm'].forEach(function (session) {

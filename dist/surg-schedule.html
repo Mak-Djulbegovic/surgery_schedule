@@ -869,8 +869,14 @@ table.tbl { border-collapse: collapse; width: 100%; }
 .clinic-row:last-child { border-bottom: none; }
 .clinic-label { font-weight: 600; min-width: 0; }
 .clinic-sub { display: block; font-size: 11px; font-weight: 500; color: var(--faint); line-height: 1.35; }
-/* standing clinic (CPEC PO) — no session badge, subtle accent edge */
+/* standing post-op rows (CPEC / Glaucoma / Cornea / Plastics PO) — no
+   session badge; the shared accent edge runs down the group */
 .clinic-standing { border-left: 3px solid var(--accent-border); padding-left: 8px; }
+.clinic-group-h {
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase;
+  color: var(--faint); padding: 12px 2px 4px;
+}
+.clinic-group-h:first-child { padding-top: 0; }
 .clinic-chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-width: 0; }
 .clinic-add { width: 108px; font-size: 12px; padding: 3px 5px; }
 select.clinic-add { background: transparent; border-style: dashed; color: var(--muted); }
@@ -5886,6 +5892,14 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
   // session suffix: 'CPEC PO (…): **names**'. Labels are collected from the
   // roster clinics plus any count OR staff-override key, so a clinic that is
   // only staffed manually (no roster group, no count yet) still prints.
+  // Post-op rows print first, as a group, in the Clinics tab's order — the
+  // sent schedules list 'CPEC PO' at the top of Clinics. Any other '… PO'
+  // label follows them; then the clinics, alphabetically.
+  var POST_OP_LABELS = ['CPEC PO', 'Glaucoma PO', 'Cornea PO', 'Plastics PO'];
+  function isPostOpLabel(label) {
+    return POST_OP_LABELS.indexOf(label) !== -1 || / PO$/.test(label);
+  }
+
   function clinicLines(day, roster) {
     var clinics = roster.clinics || {};
     var counts = day.clinicCounts || {};
@@ -5896,6 +5910,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
       if (label && labels.indexOf(label) === -1) labels.push(label);
     });
     labels.sort();
+    var known = POST_OP_LABELS.filter(function (l) { return labels.indexOf(l) !== -1; });
+    var otherPO = labels.filter(function (l) { return isPostOpLabel(l) && known.indexOf(l) === -1; });
+    labels = known.concat(otherPO, labels.filter(function (l) { return !isPostOpLabel(l); }));
     var lines = [];
     labels.forEach(function (label) {
       ['day', 'am', 'pm'].forEach(function (session) {
@@ -6574,9 +6591,21 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
   /*   Cornea PM (Meghpara, 28 x 2): Parekh, Bair + 1 procedure @ 12:30  */
   /*   Neuro AM/PM (Sergott): Marshall · CPEC PO: … · app: 'Cornea PM (29x3): X' */
   /* ------------------------------------------------------------------ */
+  // Post-op rows — 'CPEC PO', 'Glaucoma PO', 'Cornea PO', 'Plastics PO' —
+  // also as typed by hand: 'Glaucoma POs', 'Cornea post-ops', 'Oculoplastics PO'.
+  var PO_LABELS = {
+    cpec: 'CPEC PO', glaucoma: 'Glaucoma PO', cornea: 'Cornea PO',
+    plastics: 'Plastics PO', oculoplastics: 'Plastics PO'
+  };
+  function postOpLabelOf(low) {
+    var m = /^(cpec|glaucoma|cornea|plastics|oculoplastics)\s+(?:pos?|post[\s-]?ops?)$/.exec(low);
+    return m ? PO_LABELS[m[1]] : '';
+  }
+
   function clinicLabelOf(label, clinics) {
     var low = label.toLowerCase();
-    if (low === 'cpec po') return 'CPEC PO';
+    var po = postOpLabelOf(low);
+    if (po) return po;
     if (!clinics) return label; // no clinic list given: take the label as typed
     var keys = Object.keys(clinics);
     for (var i = 0; i < keys.length; i++) if (keys[i].toLowerCase() === low) return keys[i];
@@ -6605,7 +6634,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
     var label = clinicLabelOf(rawLabel, clinics);
     if (!label) return { notClinic: rawLabel };
     if (!sessions.length) {
-      if (label === 'CPEC PO') sessions = ['day'];
+      if (/ PO$/.test(label)) sessions = ['day']; // post-op rows: no AM/PM
       else {
         var grp = (clinics && clinics[label]) || {};
         sessions = ['am', 'pm'].filter(function (s) { return (grp[s] || []).length; });
@@ -9187,6 +9216,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
     return out;
   }
 
+  // The post-op rows at the top of the Clinics card. Same labels, same order
+  // as js/export.js POST_OP_LABELS (the copied schedule lists them first).
+  var POST_OP_ROWS = [
+    { label: 'CPEC PO', sub: 'daily post-op checks — typically the operating PGY-4s' },
+    { label: 'Glaucoma PO' },
+    { label: 'Cornea PO' },
+    { label: 'Plastics PO' }
+  ];
+
   // One Clinics-card row. session 'am'/'pm' gets the usual badge; the
   // standing 'day' session (CPEC PO, UISPEC5 §C) renders no badge — its
   // export line carries no session suffix either.
@@ -9232,7 +9270,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
     row.appendChild(chips);
 
     var countIn = el('input', {
-      type: 'text', class: 'clinic-count', placeholder: 'e.g. 29x3',
+      type: 'text', class: 'clinic-count', placeholder: opts.countPlaceholder || 'e.g. 29x3',
       value: (cc && cc.count) || ''
     });
     countIn.addEventListener('input', function () {
@@ -9261,12 +9299,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = SCHED_DATA
     clearNode(host);
     updateDressBanner();
 
-    // Standing CPEC PO row (UISPEC5 §C) — always shown, staffed manually
-    // (typically the operating PGY-4s); it reaches the output only once
-    // staffed or counted. Stored under 'CPEC PO|day' end-to-end.
-    host.appendChild(clinicRowEl('CPEC PO', 'day', {
-      standing: true, subLabel: 'daily post-op checks — typically the operating PGY-4s'
-    }));
+    // Standing post-op rows (UISPEC5 §C; Glaucoma / Cornea / Plastics added
+    // 12/2026) — always shown, together, above the clinic sessions, staffed
+    // manually; each reaches the output only once staffed or counted, and
+    // prints at the top of Clinics in this order. Stored under
+    // '<label>|day' end-to-end.
+    host.appendChild(el('div', { class: 'clinic-group-h', text: 'Post-ops' }));
+    POST_OP_ROWS.forEach(function (po) {
+      host.appendChild(clinicRowEl(po.label, 'day', {
+        standing: true, subLabel: po.sub || '', countPlaceholder: '# post-ops'
+      }));
+    });
+    host.appendChild(el('div', { class: 'clinic-group-h', text: 'Clinic sessions' }));
 
     var clinics = App.roster.clinics || {};
     var labels = Object.keys(clinics).sort();

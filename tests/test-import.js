@@ -342,6 +342,32 @@ var rn = roundTrip(tn);
 eq(roundTrip(rn.text).text, tn, 'notes with brackets come back unchanged, paste after paste');
 eq(bySurgeon(rn.day.cases, 'Hark').notes + ' | ' + bySurgeon(rn.day.cases, 'Hark').backupNote, 'tissue (Lions) | ', '…and stay notes, not a backup note');
 
+/* ---------- post-op rows: Glaucoma / Cornea / Plastics PO (12/2026) ---------- */
+// The app's own lines come back into the same 'day' rows, unchanged, paste after paste.
+var dpo = base();
+dpo.clinicStaffOverrides = {
+  'CPEC PO|day': { removed: [], added: ['Cheng'] },
+  'Glaucoma PO|day': { removed: [], added: ['Bair', 'Nahar'] },
+  'Cornea PO|day': { removed: [], added: ['Williamson'] },
+  'Plastics PO|day': { removed: [], added: ['Momenaei'] }
+};
+dpo.clinicCounts = { 'Glaucoma PO|day': { count: '3', extra: '' }, 'Plastics PO|day': { count: '', extra: 'Bilyk pts' } };
+var tpo = ExportFmt.buildText(withRoster(dpo));
+var rpo = roundTrip(tpo);
+eq(rpo.text, tpo, 'post-ops: round trip — the copied schedule pastes back unchanged');
+eq(JSON.stringify((rpo.day.clinicStaffOverrides['Glaucoma PO|day'] || {}).added), JSON.stringify(['Bair', 'Nahar']),
+  'post-ops: Glaucoma PO staff read back into the Glaucoma PO row');
+eq((rpo.day.clinicCounts['Glaucoma PO|day'] || {}).count, '3', 'post-ops: Glaucoma PO count read back');
+eq((rpo.day.clinicCounts['Plastics PO|day'] || {}).extra, 'Bilyk pts', 'post-ops: Plastics PO note read back');
+// As typed by hand: 'POs', 'post-ops', 'Oculoplastics PO' — all land in the same rows, with no AM/PM.
+var hpo = ImportFmt.parse(['Clinics', '-Glaucoma post-ops (3): Bair', '-Cornea POs: Williamson', '-Oculoplastics PO: Momenaei'].join('\n'),
+  { names: names, clinics: roster.clinics });
+var clpo = {};
+hpo.clinics.forEach(function (c) { clpo[c.label + '|' + c.session] = c; });
+eq(Object.keys(clpo).sort().join(), 'Cornea PO|day,Glaucoma PO|day,Plastics PO|day', 'post-ops: hand-typed variants read as the post-op rows');
+eq(clpo['Glaucoma PO|day'].count + ' / ' + clpo['Glaucoma PO|day'].staff.join(), '3 / Bair', 'post-ops: hand-typed count and resident');
+eq(hpo.notClinics.length + hpo.unknown.length, 0, 'post-ops: nothing left unread');
+
 if (failures) {
   console.error(failures + ' failure(s) of ' + checks);
   process.exit(1);

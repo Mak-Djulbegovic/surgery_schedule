@@ -51,8 +51,10 @@ The six tabs follow the "How to Surgical Schedule" order:
    and the dropdown groups residents by free / in clinic / busy. When a case
    pulls someone out of clinic, the backup who covers it is suggested too.
    Nothing is assigned until you click.
-4. **Clinics** — counts, plus who is out or pulled into a case and who
-   covers; anything left short is listed on top.
+4. **Clinics** — post-ops first (CPEC, Glaucoma, Cornea, Plastics PO: who
+   checks which, and how many), then each clinic session's counts, plus who
+   is out or pulled into a case and who covers; anything left short is
+   listed on top. Post-ops print first under Clinics in the copied schedule.
 5. **Coverage** — today's roles (Surg 1–5 and Cooper, with whoever covers
    anyone out), everything still open from every tab (a case whose resident
    is out, a service case with nobody, an uncovered absence, a clinic gap —
