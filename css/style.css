@@ -861,8 +861,14 @@ table.tbl { border-collapse: collapse; width: 100%; }
 .clinic-row:last-child { border-bottom: none; }
 .clinic-label { font-weight: 600; min-width: 0; }
 .clinic-sub { display: block; font-size: 11px; font-weight: 500; color: var(--faint); line-height: 1.35; }
-/* standing clinic (CPEC PO) — no session badge, subtle accent edge */
+/* standing post-op rows (CPEC / Glaucoma / Cornea / Plastics PO) — no
+   session badge; the shared accent edge runs down the group */
 .clinic-standing { border-left: 3px solid var(--accent-border); padding-left: 8px; }
+.clinic-group-h {
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase;
+  color: var(--faint); padding: 12px 2px 4px;
+}
+.clinic-group-h:first-child { padding-top: 0; }
 .clinic-chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-width: 0; }
 .clinic-add { width: 108px; font-size: 12px; padding: 3px 5px; }
 select.clinic-add { background: transparent; border-style: dashed; color: var(--muted); }

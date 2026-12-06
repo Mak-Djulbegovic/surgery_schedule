@@ -30,7 +30,8 @@ by a revert.
 
 ## Changes, newest first
 
-- (#29) · 2026-12-06 — Night Float filled from the call sheet through 3/7/27; the holiday block shows no Night Float
+- (#30) · 2026-12-06 — Glaucoma, Cornea and Plastics post-op rows under CPEC PO; post-ops print first under Clinics
+- `1d82c8e` · 2026-12-06 — Night Float filled from the call sheet through 3/7/27; the holiday block shows no Night Float (#29)
 - `ebdac5a` · 2026-12-05 — One line per person on the double-check card (#28)
 - `53d9aec` · 2026-12-05 — Walk-through fixes: weekday default, one dress chip, distinct headings (#27)
 - `a714d9c` · 2026-12-05 — Hand-off: next year's chiefs can set up a year without us (#26)
