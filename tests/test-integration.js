@@ -699,10 +699,16 @@ includes(nfDay.dayFloatCoverage && nfDay.dayFloatCoverage.coveredBy, 'Tang',
 var nfDay2 = Engine.resolveDay('2026-08-10', DATA);
 eq(nfDay2.nightFloat, 'Tang', 'nf integration: 8/10 nightFloat = Tang');
 
-// (c) 2026-09-02 — week not filled in the call sheet: both null.
+// (c) 2026-09-02 — Parekh (8/31–9/6, Summer Interim tab); the block-2 Day
+// Float (Perez) covers Parekh's Private Cornea / Cornea.
 var nfGap = Engine.resolveDay('2026-09-02', DATA);
-eq(nfGap.nightFloat, null, 'nf integration: 9/2 nightFloat null (week not filled)');
-eq(nfGap.dayFloatCoverage, null, 'nf integration: 9/2 dayFloatCoverage null (week not filled)');
+eq(nfGap.nightFloat, 'Parekh', 'nf integration: 9/2 nightFloat = Parekh');
+eq(nfGap.dayFloatCoverage && nfGap.dayFloatCoverage.coveredBy.join(','), 'Perez', 'nf integration: 9/2 Day Float Perez covers Parekh');
+
+// (d) holiday block (12/21–1/3): no Night Float, nothing for Day Float to cover.
+var nfHolI = Engine.resolveDay('2026-12-22', DATA);
+eq(nfHolI.nightFloat, null, 'nf integration: 12/22 holiday block, no Night Float');
+eq(nfHolI.dayFloatCoverage, null, 'nf integration: 12/22 no Day Float coverage');
 
 /* ================================================================== */
 /* (11) UISPEC5 §C — CPEC PO clinic line via buildText (exact render)  */

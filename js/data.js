@@ -684,11 +684,13 @@ const SCHED_DATA = {
   },
 
   // Night Float — weekly Mon–Sun ranges from the call-schedule Google Sheet
-  // ("Summer Interim Call '26" + "PGY3 Call Schedule '26-'27" tabs). The NF
-  // resident works Sun–Thu nights; missing weeks = not yet filled in the
-  // sheet, later weeks TBD (the Setup import updates this).
+  // ("Summer Interim Call '26" + "PGY3 Call Schedule '26-'27" tabs, the
+  // "Night Float" column). The NF resident works Sun–Thu nights. A range with
+  // no name is a stretch with no Night Float at all (the holiday block runs
+  // 24-hour WER shifts instead); its note shows where the name would go.
+  // Dates past the last range are not in the call sheet yet — type the name.
   nfSchedule: {
-    note: 'Weekly Night Float (Sun–Thu nights) from the PGY-3 call schedule. While on NF, the resident’s daytime duties are covered by Day Float. Weeks not listed are not yet assigned in the call sheet.',
+    note: 'Weekly Night Float (Sun–Thu nights) from the PGY-3 call schedule. While on NF, the resident’s daytime duties are covered by Day Float. The holiday block (12/21–1/3) has no Night Float. Weeks after the last one listed are not yet assigned in the call sheet.',
     ranges: [
       { start: '2026-07-13', end: '2026-07-19', name: 'Cotton' },
       { start: '2026-07-20', end: '2026-07-26', name: 'Perez' },
@@ -697,13 +699,32 @@ const SCHED_DATA = {
       { start: '2026-08-10', end: '2026-08-16', name: 'Tang' },
       { start: '2026-08-17', end: '2026-08-23', name: 'DeSimone' },
       { start: '2026-08-24', end: '2026-08-30', name: 'Cotton' },
+      { start: '2026-08-31', end: '2026-09-06', name: 'Parekh' },
       { start: '2026-09-07', end: '2026-09-13', name: 'Tang' },
       { start: '2026-09-14', end: '2026-09-20', name: 'Nahar' },
       { start: '2026-09-21', end: '2026-09-27', name: 'DeSimone' },
       { start: '2026-09-28', end: '2026-10-04', name: 'Perez' },
       { start: '2026-10-05', end: '2026-10-11', name: 'Camacho' },
       { start: '2026-10-12', end: '2026-10-18', name: 'Williamson' },
-      { start: '2026-10-19', end: '2026-10-25', name: 'Cotton' }
+      { start: '2026-10-19', end: '2026-10-25', name: 'Cotton' },
+      { start: '2026-10-26', end: '2026-11-01', name: 'Perez' },
+      { start: '2026-11-02', end: '2026-11-08', name: 'Camacho' },
+      { start: '2026-11-09', end: '2026-11-15', name: 'DeSimone' },
+      { start: '2026-11-16', end: '2026-11-22', name: 'Tang' },
+      { start: '2026-11-23', end: '2026-11-29', name: 'Parekh' },
+      { start: '2026-11-30', end: '2026-12-06', name: 'Nahar' },
+      { start: '2026-12-07', end: '2026-12-13', name: 'Williamson' },
+      { start: '2026-12-14', end: '2026-12-20', name: 'Camacho' },
+      { start: '2026-12-21', end: '2027-01-03', name: null, note: 'Holiday call — 24-hour WER shifts, no Night Float' },
+      { start: '2027-01-04', end: '2027-01-10', name: 'Williamson' },
+      { start: '2027-01-11', end: '2027-01-17', name: 'Parekh' },
+      { start: '2027-01-18', end: '2027-01-24', name: 'Perez' },
+      { start: '2027-01-25', end: '2027-01-31', name: 'Tang' },
+      { start: '2027-02-01', end: '2027-02-07', name: 'Williamson' },
+      { start: '2027-02-08', end: '2027-02-14', name: 'Parekh' },
+      { start: '2027-02-15', end: '2027-02-21', name: 'Cotton' },
+      { start: '2027-02-22', end: '2027-02-28', name: 'Nahar' },
+      { start: '2027-03-01', end: '2027-03-07', name: 'DeSimone' }
     ]
   }
 };

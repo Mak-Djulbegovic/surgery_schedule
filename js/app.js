@@ -1161,6 +1161,9 @@
       if (st && r && r.nightFloat && trim(st.nightFloat) &&
           trim(st.nightFloat) !== String(r.nightFloat)) {
         txt = 'call schedule has ' + r.nightFloat + ' for this week';
+      } else if (r && !r.nightFloat && r.nightFloatNote && !trim(st && st.nightFloat)) {
+        // Holiday block, or a week the call sheet doesn't have yet.
+        txt = r.nightFloatNote;
       }
     }
     n.textContent = txt;
@@ -5495,7 +5498,8 @@
       });
     });
     countRow('CPEC sheet entries', cpecN);
-    countRow('Night Float weeks', ((d.nfSchedule && d.nfSchedule.ranges) || []).length);
+    countRow('Night Float weeks', ((d.nfSchedule && d.nfSchedule.ranges) || [])
+      .filter(function (r) { return r && r.name; }).length);
     countRow('Cooper buddy ranges', ((d.buddyCall && d.buddyCall.ranges) || []).length);
     sum.appendChild(counts);
     sum.appendChild(el('p', {

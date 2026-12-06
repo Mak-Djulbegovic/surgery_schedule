@@ -483,10 +483,22 @@ eq(Engine.cpecCoverName({}, 'retina'), '', 'cover: empty roster → empty string
 /* ---------- Night Float + day-float coverage (UISPEC5 section A) ---------- */
 ok(DATA.nfSchedule && typeof DATA.nfSchedule === 'object', 'data has nfSchedule');
 ok(Array.isArray(DATA.nfSchedule.ranges), 'nfSchedule.ranges is an array');
-eq(DATA.nfSchedule.ranges.length, 14, 'nfSchedule has 14 weekly ranges');
-eq(DATA.nfSchedule.ranges[0].start, '2026-07-13', 'nfSchedule first range starts 7/13');
-eq(DATA.nfSchedule.ranges[0].name, 'Cotton', 'nfSchedule first range = Cotton');
-eq(DATA.nfSchedule.ranges[13].end, '2026-10-25', 'nfSchedule last range ends 10/25');
+var nfR = DATA.nfSchedule.ranges;
+eq(nfR.length, 33, 'nfSchedule has 33 ranges (32 named weeks + the holiday block)');
+eq(nfR[0].start, '2026-07-13', 'nfSchedule first range starts 7/13');
+eq(nfR[0].name, 'Cotton', 'nfSchedule first range = Cotton');
+eq(nfR[nfR.length - 1].end, '2027-03-07', 'nfSchedule last range ends 3/7/27 (last week in the call sheet)');
+// Contiguous: every range starts the day after the previous one ends.
+var nfGap = '';
+for (var nfi = 1; nfi < nfR.length; nfi++) {
+  var nfPrev = new Date(nfR[nfi - 1].end + 'T12:00:00'), nfCur = new Date(nfR[nfi].start + 'T12:00:00');
+  if (Math.round((nfCur - nfPrev) / 864e5) !== 1) nfGap = nfR[nfi - 1].end + ' → ' + nfR[nfi].start;
+}
+eq(nfGap, '', 'nfSchedule ranges are contiguous (no gap, no overlap)');
+// Every name is a PGY-3 on the roster.
+var nfPgy3 = DATA.years.pgy3.residents.map(function (r) { return r.name || r; });
+var nfStray = nfR.filter(function (r) { return r.name && nfPgy3.indexOf(r.name) < 0; }).map(function (r) { return r.name; });
+eq(nfStray.join(','), '', 'every Night Float name is a PGY-3 on the roster');
 
 // 2026-07-22 (Wed): Perez on NF (7/20–7/26 week); Perez = pgy3 block 6 →
 // Wed cells CPEC/CPEC; Tang is the Day Float covering the daytime duties.
@@ -508,17 +520,45 @@ eq(nf2.dayFloatCoverage.nfDuties.am, 'Day Float', 'NF 8/10: nfDuties.am = Day Fl
 eq(nf2.dayFloatCoverage.nfDuties.pm, 'Day Float', 'NF 8/10: nfDuties.pm = Day Float');
 sameMembers(nf2.dayFloatCoverage.coveredBy, ['Tang'], 'NF 8/10: coveredBy = [Tang] (NF is the day float)');
 
-// 2026-09-02 (Wed, in year): the 8/31–9/6 week is not filled in the sheet.
+// 2026-09-02 (Wed): the 8/31–9/6 week — Parekh, from the Summer Interim tab.
 var nf3 = Engine.resolveDay('2026-09-02', DATA);
 eq(nf3.inYear, true, 'NF 9/2: inYear');
-eq(nf3.nightFloat, null, 'NF 9/2: nightFloat null (week not filled)');
-eq(nf3.dayFloatCoverage, null, 'NF 9/2: dayFloatCoverage null (week not filled)');
+eq(nf3.nightFloat, 'Parekh', 'NF 9/2: nightFloat = Parekh (Summer Interim tab)');
+eq(nf3.nightFloatNote, null, 'NF 9/2: no note when a name is listed');
 
-// 2026-11-04 (Wed, in year): past the last listed range (later weeks TBD).
+// 2026-11-04 (Wed): Camacho (11/2–11/8), from the PGY3 '26-'27 tab.
 var nf4 = Engine.resolveDay('2026-11-04', DATA);
-eq(nf4.inYear, true, 'NF 11/4: inYear');
-eq(nf4.nightFloat, null, 'NF 11/4: nightFloat null (week TBD)');
-eq(nf4.dayFloatCoverage, null, 'NF 11/4: dayFloatCoverage null (week TBD)');
+eq(nf4.nightFloat, 'Camacho', 'NF 11/4: nightFloat = Camacho');
+ok(nf4.dayFloatCoverage && nf4.dayFloatCoverage.nf === 'Camacho', 'NF 11/4: Day Float covers Camacho');
+
+// 2026-12-07 (Mon): Williamson (12/7–12/13).
+var nfDec = Engine.resolveDay('2026-12-07', DATA);
+eq(nfDec.nightFloat, 'Williamson', 'NF 12/7: nightFloat = Williamson');
+ok(nfDec.dayFloatCoverage && nfDec.dayFloatCoverage.nf === 'Williamson', 'NF 12/7: Day Float covers Williamson');
+
+// 2026-11-25 (Wed of Thanksgiving week): Parekh.
+eq(Engine.resolveDay('2026-11-25', DATA).nightFloat, 'Parekh', 'NF 11/25: Parekh (Thanksgiving week)');
+
+// Holiday block 12/21–1/3: 24-hour WER shifts, no Night Float — null name,
+// a note in its place, and nobody for the Day Float to cover.
+var nfHol = Engine.resolveDay('2026-12-22', DATA);
+eq(nfHol.inYear, true, 'NF 12/22: inYear');
+eq(nfHol.nightFloat, null, 'NF 12/22: no Night Float (holiday block)');
+eq(nfHol.dayFloatCoverage, null, 'NF 12/22: no Day Float coverage');
+ok(/Holiday/.test(nfHol.nightFloatNote || ''), 'NF 12/22: note says holiday call');
+eq(Engine.resolveDay('2026-12-30', DATA).nightFloat, null, 'NF 12/30: still the holiday block');
+eq(Engine.resolveDay('2027-01-04', DATA).nightFloat, 'Williamson', 'NF 1/4/27: Williamson (first week after the holidays)');
+
+// 2027-03-03 (Wed): DeSimone, the last week in the call sheet.
+eq(Engine.resolveDay('2027-03-03', DATA).nightFloat, 'DeSimone', 'NF 3/3/27: DeSimone (last listed week)');
+
+// 2027-03-10 (Wed, in year): past the last listed week — no name, and the
+// note says to type it.
+var nfLate = Engine.resolveDay('2027-03-10', DATA);
+eq(nfLate.inYear, true, 'NF 3/10/27: inYear');
+eq(nfLate.nightFloat, null, 'NF 3/10/27: nightFloat null (not in the call sheet yet)');
+eq(nfLate.dayFloatCoverage, null, 'NF 3/10/27: dayFloatCoverage null');
+ok(/not in the call schedule yet/.test(nfLate.nightFloatNote || ''), 'NF 3/10/27: note says not in the call schedule yet');
 
 // Weekend: 2026-07-25 (Sat) falls inside the Perez range but stays null.
 var nfSat = Engine.resolveDay('2026-07-25', DATA);
