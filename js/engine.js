@@ -97,6 +97,7 @@
       cooperBuddies: { am: null, pm: null, templateAM: null, templatePM: null },
       cooperSenior: null,
       nightFloat: null,
+      nightFloatNote: null,
       dayFloatCoverage: null
     };
   }
@@ -276,12 +277,20 @@
     // the emptyDay nulls. Null-safe when nfSchedule is absent entirely.
     var nfs = data.nfSchedule;
     if (nfs && nfs.ranges) {
+      var nfLast = '';
       for (var ni = 0; ni < nfs.ranges.length; ni++) {
         var nr = nfs.ranges[ni];
+        if (nr.end > nfLast) nfLast = nr.end;
         if (nr.start <= dateISO && dateISO <= nr.end) {
           day.nightFloat = nr.name || null;
+          // A nameless range is a stretch with no Night Float (holiday
+          // call); its note says so where the name would go.
+          day.nightFloatNote = nr.name ? null : (nr.note || null);
           break;
         }
+      }
+      if (!day.nightFloat && !day.nightFloatNote && nfLast && dateISO > nfLast) {
+        day.nightFloatNote = 'not in the call schedule yet — type the name';
       }
     }
     if (day.nightFloat) {
