@@ -312,20 +312,6 @@ body.home-active .home-view { display: block; min-height: 100vh; }
 .step-title { font-weight: 700; font-size: 13.5px; }
 .step-text { font-size: 12px; color: var(--muted); line-height: 1.35; }
 
-.home-recent { margin-top: 22px; }
-.home-recent-label {
-  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
-  color: var(--faint); margin-bottom: 8px;
-}
-.recent-grid { display: flex; flex-wrap: wrap; gap: 8px; }
-.recent-card {
-  border: 1px solid var(--border); background: #fff; border-radius: 10px;
-  padding: 8px 14px; cursor: pointer; text-align: left; min-width: 150px;
-}
-.recent-card:hover { border-color: var(--accent-border); background: var(--accent-soft); }
-.recent-card b { display: block; font-size: 13.5px; }
-.recent-card span { font-size: 12px; color: var(--muted); }
-
 .home-foot { margin-top: 30px; text-align: center; }
 .home-quote { font-style: italic; color: var(--muted); font-size: 13.5px; margin-bottom: 8px; }
 .home-links { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: center; align-items: center; }
@@ -469,7 +455,6 @@ body.home-active .home-view { display: block; min-height: 100vh; }
 .panel { display: none; }
 .panel.active { display: block; }
 
-
 .card {
   background: var(--card);
   border: 1px solid var(--border-soft);
@@ -499,7 +484,6 @@ body.home-active .home-view { display: block; min-height: 100vh; }
   display: block; margin: 3px 0 0;
   font-size: 12.5px; font-weight: 400; letter-spacing: 0; color: var(--muted);
 }
-
 
 .toolbar {
   display: flex;
@@ -586,7 +570,6 @@ textarea { width: 100%; resize: vertical; }
 .name-chip.pgy3 { background: var(--pgy3-bg); border-color: var(--pgy3-border); color: var(--pgy3); }
 .name-chip.pgy4 { background: var(--pgy4-bg); border-color: var(--pgy4-border); color: var(--pgy4); }
 .name-chip .btn-icon { font-size: 12px; padding: 1px 4px; }
-
 
 /* ---------------- tables ---------------- */
 
@@ -770,7 +753,6 @@ table.tbl { border-collapse: collapse; width: 100%; }
 }
 .tab.active .tab-num { background: var(--accent); color: #fff; }
 
-
 /* ---------------- add-ons & buddies ---------------- */
 
 .addon-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
@@ -803,37 +785,6 @@ table.tbl { border-collapse: collapse; width: 100%; }
 }
 .buddy-row select { flex: none; width: 132px; }
 .buddy-row input[type="text"] { flex: 1; min-width: 120px; }
-
-/* ---------------- CPEC lineup card ---------------- */
-
-.cpec-group-title {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--faint);
-  margin-top: 10px;
-  padding-bottom: 3px;
-  border-bottom: 1px solid var(--border);
-}
-.cpec-cover {
-  margin-left: 8px;
-  color: var(--accent);
-  text-transform: none;
-  letter-spacing: 0;
-  font-size: 12px;
-}
-.cpec-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--border-soft);
-}
-.cpec-entry { flex: 1 1 220px; min-width: 0; font-size: 13.5px; }
-.cpec-add { flex: none; margin-left: auto; }
-.cpec-note { margin-top: 10px; }
 
 /* ---------------- clinics ---------------- */
 
@@ -878,6 +829,32 @@ select.clinic-add:hover { border-color: var(--accent-border); color: var(--accen
 .clinic-count:focus, .clinic-extra:focus { background: #fff; border-color: var(--accent); }
 .clinic-count { width: 100%; }
 .clinic-extra { width: 100%; }
+
+/* post-op rows: # post-ops (not CPEC) + time; "Someone else" typed name */
+.clinic-po-tail { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.clinic-time { width: 140px; flex: none; background: var(--field-bg); border-color: transparent; }
+.clinic-time:hover { background: var(--field-hover); }
+.clinic-time:focus { background: #fff; border-color: var(--accent); }
+.clinic-po-tail .clinic-extra { flex: 1; width: auto; min-width: 0; }
+.po-pick { display: inline-flex; }
+.clinic-other { width: 180px; font-size: 12.5px; padding: 3px 7px; }
+
+/* someone not here: struck through in the same bubble, then who is —
+   ~~Williamson~~ Nahar · ~~Momenaei~~ NC · ~~Teng~~ ? */
+.name-chip.chip-swap { gap: 6px; }
+.chip-swap .chip-was { font-weight: 500; opacity: 0.6; }
+.chip-swap .chip-now { font-weight: 700; }
+.chip-swap .chip-nc { font-weight: 800; color: var(--red-text); }
+.chip-swap .chip-tbd { font-weight: 800; color: var(--amber-text); }
+
+/* Neuro: Sergott? (sets the dress code, prints with the assignment) */
+.sergott-pick {
+  display: block; margin-top: 5px; max-width: 170px;
+  font-size: 12px; font-weight: 600; padding: 3px 6px;
+  background: var(--field-bg); border-color: transparent; color: var(--muted);
+}
+.sergott-pick:hover { background: var(--field-hover); }
+.sergott-pick.on { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber-text); }
 
 /* ---------------- shared pickers / chips ---------------- */
 
@@ -1037,25 +1014,6 @@ select.picker { max-width: 280px; min-width: 150px; }
 .stat-ok { color: var(--green-text); font-weight: 700; font-size: 13.5px; }
 .count-badge-warn { background: var(--amber-bg); color: var(--amber-text); }
 
-.cpec-banner {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
-  background: var(--accent-soft); border: 1px solid var(--accent-border);
-  border-radius: var(--radius); padding: 12px 16px; margin-bottom: 14px;
-}
-.cpec-banner.done { background: transparent; border-color: var(--border-soft); color: var(--muted); font-size: 12.5px; padding: 6px 12px; }
-.cpec-banner-text { flex: 1 1 360px; min-width: 0; font-size: 13px; line-height: 1.5; }
-.cpec-banner-text b { color: var(--accent); margin-right: 8px; }
-.cpec-banner-actions { position: relative; display: flex; gap: 6px; align-items: flex-start; }
-.cpec-choose > summary { list-style: none; }
-.cpec-choose > summary::-webkit-details-marker { display: none; }
-.cpec-choose-list {
-  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20;
-  width: min(440px, 88vw);
-  background: #fff; border: 1px solid var(--border); border-radius: 10px;
-  box-shadow: 0 12px 30px rgba(24, 39, 58, 0.16);
-  padding: 10px 12px;
-}
-
 .ssec {
   background: var(--card); border: 1px solid var(--border-soft); border-radius: var(--radius);
   box-shadow: var(--shadow); padding: 14px 16px 8px; margin-bottom: 14px;
@@ -1142,6 +1100,16 @@ select.s-pick { width: 100%; max-width: 100%; min-width: 0; }
 .s-note-warn { color: var(--red-text); font-size: 12px; font-weight: 600; }
 .backup-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
 .backup-cell select.s-pick { width: auto; max-width: 260px; }
+/* the flow chart ("Who covers a clinic"), worked for one case's backup */
+.s-why { margin: 1px 0 3px 16px; font-size: 12px; color: var(--muted); }
+.s-why > summary { cursor: pointer; color: var(--accent); font-weight: 600; width: max-content; }
+.s-why[open] > summary { margin-bottom: 4px; }
+.s-why-steps { margin: 0 0 4px 18px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.s-why-chain { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; vertical-align: middle; }
+.why-step { border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; background: #fff; }
+.why-skip { color: var(--faint); }
+.why-take { border-color: var(--green-border); background: var(--green-bg); color: var(--green-text); }
+.why-alt { border-style: dashed; }
 
 .s-details {
   display: none;
@@ -1164,7 +1132,6 @@ select.s-move { width: auto; font-size: 12.5px; padding: 4px 6px; }
 .clinic-status { flex-basis: 100%; display: flex; flex-direction: column; gap: 1px; }
 .clinic-status-line { font-size: 12px; color: var(--muted); }
 .clinic-status-line.bad { color: var(--red-text); font-weight: 600; }
-.name-chip.chip-away { text-decoration: line-through; opacity: 0.7; }
 
 .needs-card { border-color: var(--amber-border); }
 .need-row {
@@ -1186,8 +1153,13 @@ select.s-move { width: auto; font-size: 12.5px; padding: 4px 6px; }
   padding: 7px 0; border-bottom: 1px solid var(--border-soft); font-size: 13.5px;
 }
 .done-row:last-child { border-bottom: none; }
-.done-check { display: inline-flex; align-items: center; }
-.done-check input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+.done-btn {
+  border: 1px solid var(--border); background: #fff; color: var(--muted);
+  border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+}
+.done-btn:hover { border-color: var(--accent-border); color: var(--accent); }
+.done-btn.on { background: var(--green-bg); border-color: var(--green-border); color: var(--green-text); }
 .done-who { flex: 1 1 240px; min-width: 0; }
 .done-when { color: var(--muted); font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .done-row.done .done-who { color: var(--faint); }
@@ -1308,7 +1280,6 @@ select.s-move { width: auto; font-size: 12.5px; padding: 4px 6px; }
 .plan-joint-row.bad { background: var(--red-bg); border-color: var(--red-border); color: var(--red-text); font-weight: 600; }
 .plan-joint-kind { font-weight: 700; }
 .plan-joint + .plan-actions { margin-top: 4px; }
-
 
 /* ---------------- preview ---------------- */
 
@@ -1539,6 +1510,8 @@ select.imp-type.unset { border-color: var(--amber-border); background: var(--amb
   .clinic-chips { grid-area: chips; }
   .clinic-count { grid-area: count; }
   .clinic-extra { grid-area: extra; }
+  .clinic-count-none { grid-area: count; }
+  .clinic-po-tail { grid-area: extra; }
 
   .document { padding: 20px 16px; }
   .howto-cols { grid-template-columns: 1fr; }

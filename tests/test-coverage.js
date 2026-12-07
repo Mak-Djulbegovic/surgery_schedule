@@ -458,5 +458,57 @@ ok(bp && bp.primary && bp.primary.name !== 'Cheng', 'Surg 2 in a 12:00 globe is 
   eq(gp.pick && gp.pick.name + ' | ' + gp.follows, w.s2 + ' | Tyson x3', w.d + ': Surg 2 operating → still Surg 2, following their cases');
 });
 
+/* ---- a morning list before an afternoon clinic (chief, 12/7/2026) ---- */
+// Parekh: Bilyk ×9 at 8:30, then Glaucoma clinic at 12:30. The flow chart
+// names who covers Glaucoma if the list runs late — free for the whole
+// afternoon clinic, as nobody knows when the list ends.
+(function () {
+  var r = Engine.resolveDay('2026-12-07', DATA);
+  function k(id, sec, sur, n, svc, st, cat, who, extra) {
+    var c = { id: id, section: sec, surgeon: sur, count: n, serviceCount: svc, start: st, serviceTimes: '', category: cat,
+      addOn: false, notes: '', assigned: who, backup: '', backupNote: '', until: '', done: false, doneAt: '' };
+    for (var x in (extra || {})) c[x] = extra[x];
+    return c;
+  }
+  function dayOf(cases) {
+    return { nightFloat: 'Williamson', absences: [{ id: 'a1', name: 'Momenaei', am: true, pm: true, reason: 'Vacation', coverAM: 'Hamou', coverPM: 'NC' }],
+      cases: cases, clinicCounts: {}, clinicStaffOverrides: {} };
+  }
+  var cases = [k('c1', 'other', 'Markovitz', 6, 0, '0730', 'cataract', 'Aguwa'), k('c2', 'other', 'Harris', 1, 0, '0730', 'cataract', 'Djulbegovic'),
+    k('c3', 'wills', 'Myers', 5, 1, '1015', 'other', 'Wibbelsman'), k('c4', 'wills', 'Bilyk', 9, 2, '0830', 'plastics', 'Parekh'),
+    k('c5', 'wills', 'Penn', 3, 1, '1300', 'other', 'Cheng'), k('c6', 'wills', 'Glaucoma', 10, 1, '1330', 'glaucoma', 'Wibbelsman'),
+    k('c7', 'wills', 'Syed', 11, 1, '1545', 'cornea', 'Calotti', { backup: 'Shields' })];
+  var b = Status.build(r, dayOf(cases), DATA);
+  var p = Assign.lateListPlan(cases[3], r, DATA, cases, b);
+  ok(p && p.ifLate, 'late list: Parekh\'s morning Bilyk list gets a backup plan for the afternoon clinic');
+  eq(p && p.clinic + ' @ ' + p.window.start, 'Glaucoma @ 750', 'late list: Glaucoma, from 12:30 PM (pmClinicStart)');
+  eq(p && p.primary && p.primary.name + ' (' + p.primary.source + ')', 'Aguwa (Surg 1)',
+    'late list: Step 12 chain — Shields covering Cornea, Calotti / Wibbelsman / Cheng in cases → Aguwa');
+  eq(p && p.second && p.second.name, 'Djulbegovic', 'late list: 2nd backup next on the chain');
+  eq(p && p.steps[0].name + ' — ' + p.steps[0].verdict, 'Shields — skip', 'late list: the chain shows why Surg 2 was passed over');
+  eq(Assign.backupPlan(cases[3], r, DATA, cases, b), null, 'late list: no overlap, so it is not a pulled-clinic backup');
+  eq(Assign.lateListPlan(cases[0], r, DATA, cases, b), null, 'late list: Aguwa has no afternoon clinic — nothing to ask');
+  // Before the backup is used, the board keeps Aguwa free all afternoon.
+  var withBk = cases.map(function (c) { var d = {}; for (var x in c) d[x] = c[x]; return d; });
+  withBk[3].backup = 'Aguwa';
+  var b2 = Status.build(r, dayOf(withBk), DATA);
+  eq(b2.statusAt('Aguwa', 13 * 60).kind, 'free', 'late list: the backup stays free while the list ends in time');
+  // Marked done late (1:15 PM): the list now runs into clinic, and the backup covers it.
+  withBk[3].done = true; withBk[3].doneAt = '1315';
+  var b3 = Status.build(r, dayOf(withBk), DATA);
+  var aSt = b3.statusAt('Aguwa', 12 * 60 + 45);
+  eq(aSt.kind + ' ' + aSt.clinic, 'clinic Glaucoma', 'late list: done at 1:15 PM → Aguwa covers Glaucoma for Parekh');
+  eq(Assign.lateListPlan(withBk[3], r, DATA, withBk, b3), null, 'late list: once done, it no longer asks');
+  // Only the resident's last morning list asks.
+  var two = cases.concat([k('c8', 'wills', 'Lally', 2, 1, '0730', 'other', 'Parekh')]);
+  var b4 = Status.build(r, dayOf(two), DATA);
+  ok(!!Assign.lateListPlan(two[3], r, DATA, two, b4), 'late list: the 8:30 list (the later one) asks');
+  eq(Assign.lateListPlan(two[7], r, DATA, two, b4), null, 'late list: the 7:30 list before it does not');
+  // Retina / Uveitis afternoons need no cover.
+  var ret = [k('c9', 'wills', 'Hark', 2, 1, '0800', 'other', 'Camacho')];
+  var b5 = Status.build(r, dayOf(ret), DATA);
+  eq(Assign.lateListPlan(ret[0], r, DATA, ret, b5), null, 'late list: Camacho\'s Retina Private afternoon — no backup needed');
+})();
+
 console.log(checks + ' checks, ' + failures + ' failure(s)');
 if (failures) process.exitCode = 1; else console.log('OK');

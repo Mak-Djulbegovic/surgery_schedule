@@ -420,15 +420,21 @@
         var cc = counts[label + '|' + session] || {};
         var count = trim(cc.count);
         var extra = trim(cc.extra);
+        var time = trim(cc.time); // post-op rows: when
         // A clinic that normally has a resident but has nobody today (out and
         // not covered, or removed) prints 'none' — as the sent schedules do
         // ('Plastics PM: None') — so readers see the gap.
         var grp = clinics[label];
         var usual = !!(grp && (grp[session] || []).length);
-        if (!staff.length && !count && !extra && !usual) return;
+        if (!staff.length && !count && !extra && !time && !usual) return;
         var head = session === 'day' ? label : label + ' ' + session.toUpperCase();
         var paren = [];
-        if (count) paren.push(count);
+        // 'Neuro AM (Sergott): Patel' — the sent schedules' way of saying it
+        if (cc.sergott === true) paren.push('Sergott');
+        // post-ops: '(3 @ 1:00 PM)' · '(3)' · '(@ 7:00 AM)'
+        if (count && time) paren.push(count + ' @ ' + time);
+        else if (count) paren.push(count);
+        else if (time) paren.push('@ ' + time);
         if (extra) paren.push(extra);
         if (paren.length) head += ' (' + paren.join(', ') + ')';
         var line = [seg(head + ': ')];

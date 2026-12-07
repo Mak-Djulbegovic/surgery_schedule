@@ -434,6 +434,35 @@ dayPOsEmpty.roster = roster;
 });
 ok(!/ PO\b/.test(ExportFmt.buildText(dayPOsEmpty)), 'post-ops: empty Glaucoma/Cornea/Plastics PO rows never print');
 
+// Post-op number and time (12/7/2026): '(3 @ 1:00 PM)', time alone '(@ 7:00 AM)';
+// a name typed in for someone off the roster prints as typed.
+var dayPT = JSON.parse(JSON.stringify(dayPOs));
+dayPT.roster = roster;
+dayPT.clinicCounts['Glaucoma PO|day'] = { count: '3', extra: '', time: '1:00 PM' };
+dayPT.clinicCounts['CPEC PO|day'] = { count: '', extra: '', time: '7:00 AM' };
+dayPT.clinicStaffOverrides['Cornea PO|day'] = { removed: [], added: ['Williamson', 'Dr. Lee (fellow)'] };
+var textPT = ExportFmt.buildText(dayPT).split('\n');
+['CPEC PO (@ 7:00 AM): **Cheng**', 'Glaucoma PO (3 @ 1:00 PM): **Bair, Nahar**', 'Cornea PO: **Williamson, Dr. Lee (fellow)**'].forEach(function (ln) {
+  ok(textPT.indexOf(ln) !== -1, 'post-op time: prints exactly ' + JSON.stringify(ln) + ' — got ' + JSON.stringify(textPT.filter(function (l) { return / PO/.test(l); })));
+});
+
+// Neuro "Sergott?" (12/7/2026): Yes prints with the assignment, as the sent
+// schedules have it; No prints nothing extra.
+var dayNS = JSON.parse(JSON.stringify(day));
+dayNS.roster = roster;
+var neuroKeys = Object.keys(roster.clinics || {}).filter(function (l) { return /^neuro/i.test(l); });
+ok(neuroKeys.length > 0, 'sergott: the 7/22 fixture has a Neuro clinic');
+var nk = neuroKeys[0];
+var nSess = (roster.clinics[nk].am || []).length ? 'am' : 'pm';
+dayNS.clinicCounts[nk + '|' + nSess] = { count: '', extra: '', sergott: true };
+var nLine = ExportFmt.buildText(dayNS).split('\n').filter(function (l) { return l.indexOf(nk + ' ' + nSess.toUpperCase()) === 0; })[0] || '';
+ok(/^Neuro (AM|PM) \(Sergott\): \*\*/.test(nLine), 'sergott: "' + nk + ' ' + nSess.toUpperCase() + ' (Sergott): …" — got ' + JSON.stringify(nLine));
+dayNS.clinicCounts[nk + '|' + nSess] = { count: '12x2', extra: '', sergott: true };
+var nLine2 = ExportFmt.buildText(dayNS).split('\n').filter(function (l) { return l.indexOf(nk + ' ' + nSess.toUpperCase()) === 0; })[0] || '';
+ok(/\(Sergott, 12x2\)/.test(nLine2), 'sergott: Sergott first, then the count — got ' + JSON.stringify(nLine2));
+dayNS.clinicCounts[nk + '|' + nSess] = { count: '', extra: '', sergott: false };
+ok(ExportFmt.buildText(dayNS).indexOf('Sergott') === -1, 'sergott: "Not Sergott" prints nothing extra');
+
 // The board never counts a post-op row as a session: listing Bair on
 // Glaucoma PO leaves Bair's AM/PM exactly as the block schedule has them.
 var bPO = Status.build(roster, dayPOs, DATA);

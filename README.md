@@ -39,7 +39,7 @@ The six tabs follow the "How to Surgical Schedule" order:
    (`Surg 2 - Wibbelsman (for Cheng)`).
 2. **Roster** — Surg 1–5 (Surg 3 and 4 all day), WER, consults, Night Float
    and the Day Float covering them.
-3. **Surgery** — the CPEC-sheet cataracts, then the case list (Wills ·
+3. **Surgery** — the case list, typed in by hand (Wills ·
    Stadium / Cherry Hill — the ASC · JHN/TJUH/JSC · Privates), with the
    resident picked on each case: a one-click suggestion that follows the
    how-to doc step by step (scheduled cornea → Surg 3, add-on glaucoma →
@@ -49,18 +49,25 @@ The six tabs follow the "How to Surgical Schedule" order:
    anyone out or already in a case then, never suggests anyone off the doc's
    chains (past the end it's Surg 2's call, and it shows who else is free),
    and the dropdown groups residents by free / in clinic / busy. When a case
-   pulls someone out of clinic, the backup who covers it is suggested too.
-   Nothing is assigned until you click.
+   pulls someone out of clinic — or a morning list could run into their
+   afternoon clinic — the clinic backup is picked by the flow chart (Step 12),
+   with the chain it walked one click away. Nothing is assigned until you
+   click; "Assign all suggestions" takes the residents and their backups.
 4. **Clinics** — post-ops first (CPEC, Glaucoma, Cornea, Plastics PO: who
-   checks which, and how many), then each clinic session's counts, plus who
-   is out or pulled into a case and who covers; anything left short is
-   listed on top. Post-ops print first under Clinics in the copied schedule.
+   checks which — PGY-4s, any year for Plastics, or a typed name — and how
+   many and when; CPEC post-ops are not counted), then each clinic session's
+   counts, plus who is out or pulled into a case and who covers — a resident
+   who is out stays in the bubble struck through, beside whoever is there
+   (~~Williamson~~ Nahar). Neuro sessions ask "Sergott?": yes prints
+   `Neuro AM (Sergott): …` and raises the business-casual reminder. Anything
+   left short is listed on top. Post-ops print first under Clinics in the
+   copied schedule: `Glaucoma PO (3 @ 1:00 PM): Bair`.
 5. **Coverage** — today's roles (Surg 1–5 and Cooper, with whoever covers
    anyone out), everything still open from every tab (a case whose resident
    is out, a service case with nobody, an uncovered absence, a clinic gap —
    each with its fix), then the day at a glance: who goes from a morning OR
    to an afternoon clinic (every year, from the block schedule), and AM | PM —
-   who is operating (their lists, checked off as they finish; no case times
+   who is operating (their lists, marked done as they finish; no case times
    are guessed), who is free, whom to pull first (Retina / Uveitis), who is
    out. Then if a globe or add-ons come in (a globe always goes to Surg 2 —
    following their cases when they are operating — and the clinic they were
@@ -162,6 +169,7 @@ js/status.js          who is out / in a case / in clinic / free, minute by minut
 js/assign.js          case classification + availability-aware assignment/backup suggestions
 js/export.js          document formatting + clipboard
 js/importer.js        reads a pasted schedule back into a day (hand-off)
+js/gate.js            the password screen (salted hash only)
 js/app.js             UI controller and per-date persistence
 tests/                plain-Node test suites (no dependencies)
 tools/bundle.js       builds the single-file dist/surg-schedule.html
@@ -207,6 +215,7 @@ node tests/test-status.js
 node tests/test-coverage.js
 node tests/test-vacation.js
 node tests/test-import.js
+node tests/test-gate.js
 ```
 
 The suites verify the engine against a fully known example day (7/22/2026)
@@ -225,3 +234,12 @@ plus block boundaries, override rules, and the assignment chains.
 The app contains the program's block schedules and resident/attending names —
 the same information printed on the lounge wall. It contains **no patient
 information**, and nothing you type into the app ever leaves your browser.
+
+**Password.** The app asks for the team's password before it opens (ask a
+chief resident; each device remembers it). Only a salted hash is in this
+repository — `js/gate.js` says how to change it. This keeps casual visitors
+out of the hosted app; it is not access control: the repository is public,
+so its code and schedule data can be read on GitHub by anyone who looks. For
+real protection, keep the repository private and host the app behind a
+sign-in (e.g. Cloudflare Access, or an organization's GitHub Pages access
+control).

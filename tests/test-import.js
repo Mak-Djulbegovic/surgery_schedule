@@ -368,6 +368,31 @@ eq(Object.keys(clpo).sort().join(), 'Cornea PO|day,Glaucoma PO|day,Plastics PO|d
 eq(clpo['Glaucoma PO|day'].count + ' / ' + clpo['Glaucoma PO|day'].staff.join(), '3 / Bair', 'post-ops: hand-typed count and resident');
 eq(hpo.notClinics.length + hpo.unknown.length, 0, 'post-ops: nothing left unread');
 
+/* ---------- post-op number + time, a typed-in name, and Sergott (12/7/2026) ---------- */
+var dpt = base();
+dpt.clinicStaffOverrides = {
+  'Glaucoma PO|day': { removed: [], added: ['Bair'] },
+  'Cornea PO|day': { removed: [], added: ['Williamson', 'Dr. Lee (fellow)'] },
+  'CPEC PO|day': { removed: [], added: ['Cheng'] }
+};
+dpt.clinicCounts = {
+  'Glaucoma PO|day': { count: '3', extra: '', time: '1:00 PM' },
+  'CPEC PO|day': { count: '', extra: '', time: '7:00 AM' }
+};
+var neuroL = Object.keys(roster.clinics || {}).filter(function (l) { return /^neuro/i.test(l); })[0];
+var neuroS = neuroL && (roster.clinics[neuroL].am || []).length ? 'am' : 'pm';
+if (neuroL) dpt.clinicCounts[neuroL + '|' + neuroS] = { count: '', extra: '', sergott: true };
+var tpt = ExportFmt.buildText(withRoster(dpt));
+var rpt = roundTrip(tpt);
+eq(rpt.text, tpt, 'post-op time + typed name + Sergott: round trip unchanged');
+eq(JSON.stringify(rpt.day.clinicCounts['Glaucoma PO|day']), JSON.stringify({ count: '3', extra: '', time: '1:00 PM' }), 'Glaucoma PO: number and time read back into their own fields');
+eq((rpt.day.clinicCounts['CPEC PO|day'] || {}).time, '7:00 AM', 'CPEC PO: time alone read back');
+eq(JSON.stringify((rpt.day.clinicStaffOverrides['Cornea PO|day'] || {}).added), JSON.stringify(['Williamson', 'Dr. Lee (fellow)']), 'Cornea PO: a typed-in name comes back as staff, not a note');
+if (neuroL) eq((rpt.day.clinicCounts[neuroL + '|' + neuroS] || {}).sergott, true, 'Neuro: "(Sergott)" reads back as the Sergott choice');
+// The sent 9/21 schedule's "Neuro AM/PM (Sergott)" sets the choice for both sessions.
+var d921s = ImportFmt.toDay(p921, base921, R921, DATA, ExportFmt, { surgRoleOf: surgRole921, cpecSurgeons: [] });
+eq(String((d921s.clinicCounts['Neuro|am'] || {}).sergott) + '/' + String((d921s.clinicCounts['Neuro|pm'] || {}).sergott), 'true/true', 'real 9/21 paste: Neuro AM/PM (Sergott) → Sergott on both');
+
 if (failures) {
   console.error(failures + ' failure(s) of ' + checks);
   process.exit(1);
