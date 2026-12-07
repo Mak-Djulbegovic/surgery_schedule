@@ -169,7 +169,6 @@ js/status.js          who is out / in a case / in clinic / free, minute by minut
 js/assign.js          case classification + availability-aware assignment/backup suggestions
 js/export.js          document formatting + clipboard
 js/importer.js        reads a pasted schedule back into a day (hand-off)
-js/gate.js            the password screen (salted hash only)
 js/app.js             UI controller and per-date persistence
 tests/                plain-Node test suites (no dependencies)
 tools/bundle.js       builds the single-file dist/surg-schedule.html
@@ -215,7 +214,6 @@ node tests/test-status.js
 node tests/test-coverage.js
 node tests/test-vacation.js
 node tests/test-import.js
-node tests/test-gate.js
 ```
 
 The suites verify the engine against a fully known example day (7/22/2026)
@@ -234,12 +232,3 @@ plus block boundaries, override rules, and the assignment chains.
 The app contains the program's block schedules and resident/attending names —
 the same information printed on the lounge wall. It contains **no patient
 information**, and nothing you type into the app ever leaves your browser.
-
-**Password.** The app asks for the team's password before it opens (ask a
-chief resident; each device remembers it). Only a salted hash is in this
-repository — `js/gate.js` says how to change it. This keeps casual visitors
-out of the hosted app; it is not access control: the repository is public,
-so its code and schedule data can be read on GitHub by anyone who looks. For
-real protection, keep the repository private and host the app behind a
-sign-in (e.g. Cloudflare Access, or an organization's GitHub Pages access
-control).
