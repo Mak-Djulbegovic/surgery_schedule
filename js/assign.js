@@ -1072,6 +1072,38 @@
     return { clinic: pmText, primary: chain[0], second: chain[1] || null };
   }
 
+  // A morning list that ends in time — no end typed, not marked done — by a
+  // resident due in an afternoon clinic (Retina / Uveitis aside): per the
+  // flow chart, who covers that clinic if the list runs past its start (the
+  // sent schedules' "(backup: Shields if after 1 PM)"; chief, 12/7/2026:
+  // "for the back up in clinics, there should be the flow chart and built in
+  // when making the surgery selections"). Nobody knows when a list ends, so
+  // the backup must be free for the whole afternoon clinic; the board has
+  // them cover only once the list really runs into it (marked done late, or
+  // an end typed). Only the resident's last morning list asks.
+  // -> backupPlan's board shape plus ifLate: true, or null.
+  function lateListPlan(caseObj, roster, data, allCases, board) {
+    var assigned = String((caseObj && caseObj.assigned) || '').replace(/^\s+|\s+$/g, '');
+    if (!assigned || !board || !board.byName[assigned] || !board.caseInfo) return null;
+    var info = board.caseInfo[caseObj.id];
+    if (!info || info.done || !info.openEnded || info.start >= board.noon || info.end > board.noon) return null;
+    var later = (allCases || []).some(function (c) {
+      var o = c && c.id !== caseObj.id && board.caseInfo[c.id];
+      return !!(o && o.assigned === assigned && !o.done && o.start < board.noon && o.start > info.start);
+    });
+    if (later) return null;
+    var start = board.pmClinicStart != null ? board.pmClinicStart : board.noon + 30;
+    var st = board.statusAt(assigned, start, { exclude: caseObj.id });
+    if (!st || st.kind !== 'clinic' || isPullFirst(st)) return null;
+    data = getData(data);
+    var pulled = { clinic: st.clinic, clinics: [st.clinic], owner: st.covering || assigned, start: start, end: board.dayEnd, session: 'pm' };
+    var cover = findClinicCover(pulled, roster, data, board, [assigned], caseObj.id);
+    return {
+      clinic: pulled.clinic, owner: pulled.owner, window: pulled, ifLate: true,
+      primary: cover.primary, second: cover.second, steps: cover.steps, outside: cover.outside, pullable: cover.pullable
+    };
+  }
+
   /* ------------------------------------------------------------------ */
   /* planAddOns — "a globe comes in while an emergent glaucoma AND a     */
   /* cornea case also need someone" (rare); planAddOn — just one         */
@@ -1400,6 +1432,7 @@
     suggest: suggest,
     clinicCoverage: clinicCoverage,
     backupPlan: backupPlan,
+    lateListPlan: lateListPlan,
     planAddOn: planAddOn,
     planAddOns: planAddOns,
     stepOf: stepOf,

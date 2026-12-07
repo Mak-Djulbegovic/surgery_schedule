@@ -323,10 +323,13 @@
     if (st.clinicCounts && typeof st.clinicCounts === 'object') {
       Object.keys(st.clinicCounts).forEach(function (k) {
         var v = st.clinicCounts[k];
-        out.clinicCounts[k] = {
+        var o = {
           count: String((v && v.count) || ''),
           extra: String((v && v.extra) || '')
         };
+        if (v && v.time) o.time = String(v.time);                       // post-op rows
+        if (v && (v.sergott === true || v.sergott === false)) o.sergott = v.sergott; // Neuro
+        out.clinicCounts[k] = o;
       });
     }
     if (st.clinicStaffOverrides && typeof st.clinicStaffOverrides === 'object') {
@@ -365,7 +368,7 @@
   // True only once the user has actually edited the loaded day. saveNow() is a
   // no-op while false, so merely visiting a date (or closing the tab) never
   // fabricates a "saved draft" for a day the user never touched — the Home
-  // draft-detection and Recent-days chips rely on keys meaning real edits.
+  // draft-detection and the resume card rely on keys meaning real edits.
   var stateDirty = false;
   // Edits not yet written. Only real changes are written, so flushing on
   // tab-hide never rewrites an unchanged day (which would ping other tabs).
@@ -534,7 +537,9 @@
      pick stays visible. Everyone else stays pickable: the chief can always
      override, and back-to-back cases for one attending are normal.
      opts: { spans, session, exclude (case id), suggested, emptyLabel,
-             extra: [{ value, text }], hideNames: [names] } */
+             extra: [{ value, text }], hideNames: [names],
+             order: [kinds] — group order (default KIND_GROUPS),
+             years: ['pgy4', …] — only these years, tail: options last } */
   var KIND_GROUPS = [
     { kind: 'free', label: 'Free' },
     { kind: 'pull', label: 'Pull first — Retina / Uveitis, no cover needed' },
@@ -545,6 +550,11 @@
     { kind: 'out', label: 'Out' },
     { kind: 'off', label: 'Residents' }
   ];
+  // Covering someone who is out: the flow chart's "Who covers a clinic" —
+  // Retina / Uveitis first (no cover needed), then whoever is free
+  // (chief, 12/7/2026: "move pull first up higher when putting the person
+  // who is replacing the person out on vacation").
+  var COVER_GROUP_ORDER = ['pull', 'free', 'clinic', 'duty', 'case', 'never', 'out', 'off'];
 
   // Picker group for a status: Retina / Uveitis residents are the first to
   // pull from and Path is never pulled (chief, 9/28/2026).
@@ -637,6 +647,7 @@
     (opts.extra || []).forEach(function (x) { sel.appendChild(el('option', { value: x.value, text: x.text })); });
     var names = [];
     PICK_YEAR_ORDER.forEach(function (yk) {
+      if (opts.years && opts.years.indexOf(yk) === -1) return;
       var y = data().years[yk];
       if (y) y.residents.forEach(function (n) { names.push({ name: n, year: y.short || yk }); });
     });
@@ -658,7 +669,13 @@
       og0.appendChild(el('option', { value: sugg, text: sugg + (sst && sst.label ? ' — ' + statusShort(sst) : '') }));
       sel.appendChild(og0);
     }
-    KIND_GROUPS.forEach(function (g) {
+    var groupDefs = KIND_GROUPS;
+    if (opts.order) {
+      groupDefs = opts.order.map(function (k) {
+        return KIND_GROUPS.filter(function (g) { return g.kind === k; })[0];
+      }).filter(Boolean);
+    }
+    groupDefs.forEach(function (g) {
       var list = groups[g.kind];
       if (!list || !list.length) return;
       var og = el('optgroup', { label: g.label });
@@ -670,6 +687,7 @@
       });
       sel.appendChild(og);
     });
+    (opts.tail || []).forEach(function (x) { sel.appendChild(el('option', { value: x.value, text: x.text })); });
     sel.value = value || '';
     if (value && sel.value !== value) {
       sel.appendChild(el('option', { value: value, text: value }));
@@ -1532,7 +1550,7 @@
     var b = App.board;
     var name = trim(c.assigned);
     if (!b || !name || !b.byName[name] || !info) return null;
-    if (info.done) return { tone: 'ok', text: name + ' — checked off as done' };
+    if (info.done) return { tone: 'ok', text: name + ' — marked done' };
     var st = b.statusDuringSpans(name, info.spans, { exclude: c.id });
     if (st.kind === 'out') return { tone: 'bad', out: true, text: name + ' is out (' + st.label + ') — pick someone else' };
     if (st.kind === 'case') {
@@ -1567,10 +1585,64 @@
     return via.replace(/ \(remaining-cases chain\)$/, '').replace(/ — Surg 2's discretion$/, '');
   }
 
+  // The clinic backup a case needs, per the flow chart ("Who covers a
+  // clinic"): the case pulls its resident out of a clinic — or, a morning
+  // list with an afternoon clinic after it, would if it ran late.
+  function casePlan(c) {
+    var b = App.board;
+    if (!window.Assign || !window.Assign.backupPlan || !b) return null;
+    var plan = null;
+    try { plan = window.Assign.backupPlan(c, App.roster, data(), App.state.cases, b); } catch (e) { plan = null; }
+    if (!plan && window.Assign.lateListPlan) {
+      try { plan = window.Assign.lateListPlan(c, App.roster, data(), App.state.cases, b); } catch (e2) { plan = null; }
+    }
+    return plan;
+  }
+
+  // The flow chart's "Who covers a clinic", worked for this case, under its
+  // backup line — who the chain tried, who was busy, who it picked.
+  function flowWhy(plan, c) {
+    var d = el('details', { class: 's-why' });
+    d.appendChild(el('summary', { text: 'How the flow chart picks' }));
+    var ol = el('ol', { class: 's-why-steps' });
+    ol.appendChild(el('li', { text: plan.clinic + ' is not Retina / Uveitis, so it needs someone (Retina / Uveitis would need no cover).' }));
+    var chain = el('li', {}, ['Step 12 chain, the first one free ' + (plan.ifLate ? 'for the whole afternoon clinic' : 'for the whole time') + ': ']);
+    var row = el('span', { class: 's-why-chain' });
+    var took = false;
+    (plan.steps || []).forEach(function (st) {
+      if (took && st.verdict !== 'alt') return;
+      if (took && row.querySelectorAll('.why-alt').length) return; // one 2nd backup is enough
+      var ok = st.verdict === 'take' || st.verdict === 'alt';
+      row.appendChild(el('span', { class: 'why-step ' + (st.verdict === 'take' ? 'why-take' : ok ? 'why-alt' : 'why-skip') }, [
+        el('b', { text: st.name }),
+        ' ' + st.source + ' — ' + (st.verdict === 'take' ? 'free ✓' : ok ? 'free (2nd backup)' : (st.why || 'busy'))
+      ]));
+      if (st.verdict === 'take') took = true;
+    });
+    chain.appendChild(row);
+    ol.appendChild(chain);
+    var set = trim(c && c.backup);
+    ol.appendChild(el('li', {
+      text: set === 'NC' ? 'Set to NC — the clinic runs short, and the schedule says so.'
+        : set && (!plan.primary || set !== plan.primary.name)
+        ? 'You picked ' + set + (plan.primary ? ' (the chain’s pick was ' + plan.primary.name + ')' : '') + ' — printed as the backup on the case line.'
+        : plan.primary ? plan.primary.name + ' is printed as the backup on the case line; the clinic shows who stands in.'
+        : 'Nobody on the chain is free — Surg 2’s call, or NC (the clinic runs short, and it says so).'
+    }));
+    d.appendChild(ol);
+    return d;
+  }
+
   function backupNoteFor(c, plan) {
     var S = window.Status;
     var t = 'to cover ' + String(plan.clinic || 'clinic').toLowerCase() + ' clinic';
     if (plan.owner && plan.owner !== trim(c.assigned)) t += ' (for ' + plan.owner + ')';
+    if (plan.ifLate) {
+      // '… if the list runs past 12:30 PM' — the sent schedules' "if after 1 PM"
+      t += S && plan.window ? ' if the list runs past ' + S.fmtClock(plan.window.start) : ' if the list runs late';
+      if (plan.second) t += ', 2nd backup ' + plan.second.name + ' (' + plan.second.source + ')';
+      return t;
+    }
     t += ' during case';
     var info = App.board && App.board.caseInfo[c.id];
     if (S && info && plan.window && info.start < plan.window.start) t += ' if it runs past ' + S.fmtClock(plan.window.start);
@@ -1782,21 +1854,21 @@
         // a globe goes to Surg 2 even while they are operating: it follows their cases
         if (chk && chk.follows) sub.appendChild(el('div', { class: 's-note amber', text: chk.text }));
         if (c.done && info && info.done) {
-          sub.appendChild(el('div', { class: 's-note done-note', text: '✓ Checked off as done at ' + window.Status.fmtClock(info.end) + ' — ' + assigned + ' is free from then' }));
+          sub.appendChild(el('div', { class: 's-note done-note', text: '✓ Marked done at ' + window.Status.fmtClock(info.end) + ' — ' + assigned + ' is free from then' }));
         }
         if (info && info.svcAssumed) {
           sub.appendChild(el('div', { class: 's-note', text: 'When is the service case? ' + assigned + ' counts as operating ' + operatingWhen(info) + ' (the list start) — add the time after Svc' }));
         }
-        var plan = null;
-        if (window.Assign && window.Assign.backupPlan && b) {
-          try { plan = window.Assign.backupPlan(c, App.roster, data(), App.state.cases, b); } catch (e) { plan = null; }
-        }
+        var plan = casePlan(c);
         if (plan || trim(c.backup)) {
           var S = window.Status;
           var line = el('div', { class: 's-note backup' + (plan && !trim(c.backup) ? ' needs' : '') });
           line.appendChild(el('span', {
             class: 's-note-text',
-            text: plan
+            text: plan && plan.ifLate
+              ? '↳ ' + assigned + ' has ' + plan.clinic + (plan.owner !== assigned ? ' (for ' + plan.owner + ')' : '') +
+                ' at ' + shortClock(plan.window.start) + ' — if the list runs late, backup'
+              : plan
               ? '↳ ' + assigned + ' leaves ' + plan.clinic + (plan.owner !== assigned ? ' (for ' + plan.owner + ')' : '') +
                 (S && plan.window ? ' ' + (info && info.openEnded && Math.abs(plan.window.end - info.end) <= 5
                   ? 'from ' + shortClock(plan.window.start) : shortClock(plan.window.start) + '–' + shortClock(plan.window.end)) : '') + ' — backup'
@@ -1810,6 +1882,7 @@
           }
           line.appendChild(backupPill(c, plan));
           sub.appendChild(line);
+          if (plan && plan.steps && plan.steps.length) sub.appendChild(flowWhy(plan, c));
         }
       } else if (sugg && c.serviceCount > 0) {
         var bits = [];
@@ -1838,7 +1911,7 @@
         }));
       } else if (info && (c.serviceCount > 0 || trim(c.assigned))) {
         timing.appendChild(document.createTextNode('Operating ' + operatingWhen(info) +
-          (info.openEnded ? ' — until it is checked off' : '') +
+          (info.openEnded ? ' — until it is marked done' : '') +
           (info.svcAssumed ? ' · service case time not given — assumed at the list start' : '') +
           (info.unknownStart ? ' · no start time, assumed 7:30' : '')));
         if (isToday() && trim(c.assigned) && info.spans.length) {
@@ -1855,7 +1928,7 @@
                 c.doneAt = window.Status.fmtHHMM(Math.round(nowMinutes() / 5) * 5);
                 touch();
                 refreshAssignAreas();
-                toast(trim(c.assigned) + ' is free from now — checked off on Coverage too');
+                toast(trim(c.assigned) + ' is free from now — marked done on Coverage too');
               }
             }));
           }
@@ -2004,6 +2077,15 @@
     renderBadges();
   }
 
+  // A case with its resident but no backup, where the flow chart names one.
+  function backupPending(c) {
+    if (!trim(c.assigned) || trim(c.backup) || caseDone(c) || assignedOutCase(c)) return null;
+    var plan = casePlan(c);
+    return plan && plan.primary ? plan : null;
+  }
+
+  // Residents first (the how-to chains), then — on the board as it now
+  // stands — each one's clinic backup from the flow chart, built in.
   function acceptAllSuggestions() {
     computeBoard();
     computeSuggestions();
@@ -2012,10 +2094,34 @@
       var s = suggMap[c.id];
       if (s && s.name && caseOpen(c) && s.name !== trim(c.assigned)) { c.assigned = s.name; n++; }
     });
+    computeBoard();
+    var nb = 0;
+    var lateTaken = {};
+    // Clinics a case surely pulls someone from first; then the "if the list
+    // runs late" backups, which must be free for the whole afternoon clinic
+    // as the day now stands.
+    [false, true].forEach(function (late) {
+      App.state.cases.forEach(function (c) {
+        var plan = backupPending(c);
+        if (!plan || !!plan.ifLate !== late) return;
+        var pick = plan.primary;
+        // two late lists can't both lean on one person for their clinics
+        if (plan.ifLate && lateTaken[pick.name]) pick = plan.second && !lateTaken[plan.second.name] ? plan.second : null;
+        if (!pick) return;
+        c.backup = pick.name;
+        c.backupNote = backupNoteFor(c, pick === plan.primary ? plan : { clinic: plan.clinic, owner: plan.owner, window: plan.window, ifLate: plan.ifLate });
+        if (plan.ifLate) lateTaken[pick.name] = true;
+        nb++;
+        computeBoard();
+      });
+    });
     touch();
     computeBoard();
     renderSurgeryTab();
-    toast(n ? 'Assigned ' + n + ' suggestion' + (n === 1 ? '' : 's') : 'Nothing to assign — every service case has a resident');
+    var bits = [];
+    if (n) bits.push(n + ' resident' + (n === 1 ? '' : 's'));
+    if (nb) bits.push(nb + ' clinic backup' + (nb === 1 ? '' : 's'));
+    toast(bits.length ? 'Assigned ' + bits.join(' and ') : 'Nothing to assign — every service case has a resident');
   }
 
   function renderSurgeryToolbar() {
@@ -2024,7 +2130,8 @@
     clearNode(host);
     var cases = App.state.cases || [];
     var needs = cases.filter(caseOpen);
-    var acceptable = needs.filter(function (c) { return suggMap[c.id] && suggMap[c.id].name; }).length;
+    var acceptable = needs.filter(function (c) { return suggMap[c.id] && suggMap[c.id].name; }).length +
+      cases.filter(function (c) { return !!backupPending(c); }).length;
     var stat = el('div', { class: 'surg-stat' });
     if (!cases.length) stat.appendChild(el('span', { class: 'field-hint', text: 'No cases yet' }));
     else if (!needs.length) stat.appendChild(el('span', { class: 'stat-ok', text: '✓ every service case has a resident' }));
@@ -2033,7 +2140,7 @@
     if (acceptable) {
       actions.push(el('button', {
         type: 'button', class: 'btn btn-primary', text: 'Assign all suggestions (' + acceptable + ')',
-        title: 'Suggestions follow the how-to chains and skip anyone out or already in a case then',
+        title: 'Residents follow the how-to chains and skip anyone out or already in a case then; clinic backups follow the flow chart',
         onclick: acceptAllSuggestions
       }));
     }
@@ -2162,6 +2269,7 @@
       var v = counts[k] || {};
       scan(v.count);
       scan(v.extra);
+      if (v.sergott === true) scan('Sergott');
     });
     return found;
   }
@@ -2200,7 +2308,7 @@
   // who covers), who is covering someone elsewhere, who is pulled into a case
   // (and who covers during it). -> { lines: [{text, bad}], away: {name: true} }
   function clinicStatusNotes(label, session, staff) {
-    var out = { lines: [], away: {} };
+    var out = { lines: [], away: {}, cover: {} };
     var b = App.board;
     var S = window.Status;
     if (!b || !S || (session !== 'am' && session !== 'pm')) return out;
@@ -2219,6 +2327,9 @@
         out.away[name] = true;
         var abs = base.absence || {};
         var cov = session === 'am' ? abs.coverAM : abs.coverPM;
+        // who is here instead: a resident, 'NC', '' (not picked) — or nothing
+        // to show where the clinic needs no cover
+        out.cover[name] = trim(cov) || (noCoverHere ? null : '');
         out.lines.push({
           text: name + ' out (' + base.label + ')' + (cov && cov !== 'NC' ? ' → ' + cov + ' covers' : cov === 'NC' ? ' — NC' : noCoverHere ? ' — no cover needed' : ' — nobody covering yet'),
           bad: !cov && !noCoverHere
@@ -2266,47 +2377,162 @@
   // The post-op rows at the top of the Clinics card. Same labels, same order
   // as js/export.js POST_OP_LABELS (the copied schedule lists them first).
   var POST_OP_ROWS = [
-    { label: 'CPEC PO', sub: 'daily post-op checks — typically the operating PGY-4s' },
-    { label: 'Glaucoma PO' },
-    { label: 'Cornea PO' },
-    { label: 'Plastics PO' }
+    // years: who the picker offers (chief, 12/7/2026: "only PGY4's ...
+    // plastics is the exception where it could be any year"); count: CPEC
+    // post-ops are too many to count, the others get a number and a time.
+    { label: 'CPEC PO', sub: 'daily post-op checks — typically the operating PGY-4s', years: ['pgy4'], count: false },
+    { label: 'Glaucoma PO', years: ['pgy4'], count: true },
+    { label: 'Cornea PO', years: ['pgy4'], count: true },
+    { label: 'Plastics PO', years: null, count: true }
   ];
 
-  // One Clinics-card row. session 'am'/'pm' gets the usual badge; the
-  // standing 'day' session (CPEC PO, UISPEC5 §C) renders no badge — its
-  // export line carries no session suffix either.
+  // Residents out all day (both sessions) — never offered for a post-op row,
+  // and struck through if already on one.
+  function outAllDay() {
+    var b = App.board;
+    if (!b) return [];
+    return b.order.filter(function (n) { return b.isOut(n, 'am') && b.isOut(n, 'pm'); });
+  }
+
+  function isNeuroClinic(label) { return /^neuro/i.test(String(label || '')); }
+
+  // Neuro (chief, 12/7/2026): "Sergott?" — his clinic is business casual +
+  // white coat, so it prints with the assignment ('Neuro AM (Sergott):
+  // Patel', as the sent schedules have it) and raises the dress-code reminder.
+  function sergottSelect(key) {
+    var cc = App.state.clinicCounts[key];
+    var v = cc && cc.sergott === true ? 'yes' : cc && cc.sergott === false ? 'no' : '';
+    var sel = el('select', {
+      class: 'sergott-pick' + (v === 'yes' ? ' on' : ''),
+      title: 'Is it Sergott’s clinic? It decides the dress code, and prints with the assignment.'
+    });
+    [['', 'Sergott?'], ['yes', 'Sergott — biz casual'], ['no', 'Not Sergott']].forEach(function (o) {
+      sel.appendChild(el('option', { value: o[0], text: o[1] }));
+    });
+    sel.value = v;
+    sel.addEventListener('change', function () {
+      var e = clinicCountEntry(key);
+      if (sel.value === 'yes') e.sergott = true;
+      else if (sel.value === 'no') e.sergott = false;
+      else delete e.sergott;
+      sel.classList.toggle('on', sel.value === 'yes');
+      touch();
+      updateDressBanner();
+      renderSummary();
+    });
+    return sel;
+  }
+
+  // One staff chip. Someone out, or covering elsewhere, stays in the bubble
+  // struck through, with whoever is actually there beside them (chief,
+  // 12/7/2026: "that way it is obvious who is there"):
+  //   ~~Williamson~~ Nahar · ~~Momenaei~~ NC · ~~Teng~~ ? (cover not picked)
+  function clinicChip(label, session, name, notes, outDay) {
+    var onRemove = function () { removeClinicStaff(label, session, name); };
+    var away = !!notes.away[name] || outDay.indexOf(name) !== -1;
+    if (!away) return nameChip(name, onRemove);
+    var cov = notes.cover[name];
+    var who = cov && cov !== 'NC' ? cov : '';
+    var chip = el('span', {
+      class: 'name-chip chip-swap ' + yearOf(who || name),
+      title: who ? who + ' is here for ' + name : cov === 'NC' ? name + ' is out — not covered (NC)'
+        : cov === '' ? name + ' is out — cover not picked yet' : name + ' is not here'
+    }, [el('s', { class: 'chip-was', text: name })]);
+    if (who) chip.appendChild(el('b', { class: 'chip-now', text: who }));
+    else if (cov === 'NC') chip.appendChild(el('span', { class: 'chip-nc', text: 'NC' }));
+    else if (cov === '') chip.appendChild(el('span', { class: 'chip-tbd', text: '?' }));
+    chip.appendChild(el('button', {
+      type: 'button', class: 'btn-icon danger', title: 'Remove ' + name, text: '×', onclick: onRemove
+    }));
+    return chip;
+  }
+
+  // Post-op picker: the row's years, plus "Someone else…" to type a name
+  // that is not on the list (a fellow, a visiting resident).
+  function postOpPicker(label, session, po, hide) {
+    var wrap = el('span', { class: 'po-pick' });
+    var sel = residentPicker('', function (v) {
+      if (v === '__other__') { typeOther(); return; }
+      addClinicStaff(label, session, v);
+    }, {
+      years: po.years, emptyLabel: '+ add…', hideNames: hide,
+      tail: [{ value: '__other__', text: 'Someone else — type a name…' }]
+    });
+    sel.className = 'clinic-add';
+    wrap.appendChild(sel);
+    function typeOther() {
+      clearNode(wrap);
+      var done = false;
+      var inp = el('input', { type: 'text', class: 'clinic-other', placeholder: 'name, then Enter', 'aria-label': 'Name' });
+      function commit() {
+        if (done) return;
+        done = true;
+        var v = trim(inp.value);
+        if (v) addClinicStaff(label, session, v); else renderClinicsTab();
+      }
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); commit(); }
+        if (e.key === 'Escape') { done = true; renderClinicsTab(); }
+      });
+      inp.addEventListener('blur', commit);
+      wrap.appendChild(inp);
+      inp.focus();
+    }
+    return wrap;
+  }
+
+  function clinicField(key, field, cls, placeholder) {
+    var cc = App.state.clinicCounts[key];
+    var inp = el('input', { type: 'text', class: cls, placeholder: placeholder, value: (cc && cc[field]) || '' });
+    inp.addEventListener('input', function () {
+      clinicCountEntry(key)[field] = inp.value;
+      touch();
+      updateDressBanner();
+    });
+    return inp;
+  }
+
+  // One Clinics-card row. session 'am'/'pm' gets the usual badge; a post-op
+  // row (session 'day', opts.postOp) renders no badge — its export line
+  // carries no session suffix either.
   function clinicRowEl(label, session, opts) {
     opts = opts || {};
+    var po = opts.postOp || null;
     var eff = effectiveClinicStaff(label, session);
     var key = label + '|' + session;
     var cc = App.state.clinicCounts[key];
+    var sessional = session === 'am' || session === 'pm';
 
-    var row = el('div', { class: 'clinic-row' + (opts.standing ? ' clinic-standing' : '') });
+    var row = el('div', { class: 'clinic-row' + (opts.standing ? ' clinic-standing' : '') + (po ? ' clinic-po' : '') });
     var labelSpan = el('span', { class: 'clinic-label' }, [label + ' ']);
-    if (session === 'am' || session === 'pm') {
+    if (sessional) {
       labelSpan.appendChild(el('span', {
         class: 'badge ' + (session === 'am' ? 'badge-am' : 'badge-pm'),
         text: session.toUpperCase()
       }));
     }
     if (opts.subLabel) labelSpan.appendChild(el('span', { class: 'clinic-sub', text: opts.subLabel }));
+    if (sessional && isNeuroClinic(label)) labelSpan.appendChild(sergottSelect(key));
     row.appendChild(labelSpan);
 
     var chips = el('span', { class: 'clinic-chips' });
     var notes = clinicStatusNotes(label, session, eff.staff);
+    var outDay = po ? outAllDay() : [];
     eff.staff.forEach(function (name) {
-      var chip = nameChip(name, function () { removeClinicStaff(label, session, name); });
-      if (notes.away[name]) chip.classList.add('chip-away');
-      chips.appendChild(chip);
+      chips.appendChild(clinicChip(label, session, name, notes, outDay));
     });
-    var addSel = residentPicker('', function (v) {
-      addClinicStaff(label, session, v);
-    }, {
-      session: (session === 'am' || session === 'pm') ? session : null,
-      emptyLabel: '+ add…', hideNames: eff.staff
-    });
-    addSel.className = 'clinic-add';
-    chips.appendChild(addSel);
+    if (po) {
+      chips.appendChild(postOpPicker(label, session, po, eff.staff.concat(outDay)));
+    } else {
+      var addSel = residentPicker('', function (v) {
+        addClinicStaff(label, session, v);
+      }, {
+        session: sessional ? session : null,
+        emptyLabel: '+ add…', hideNames: eff.staff
+      });
+      addSel.className = 'clinic-add';
+      chips.appendChild(addSel);
+    }
     if (notes.lines.length) {
       var sl = el('span', { class: 'clinic-status' });
       notes.lines.forEach(function (ln) {
@@ -2316,28 +2542,18 @@
     }
     row.appendChild(chips);
 
-    var countIn = el('input', {
-      type: 'text', class: 'clinic-count', placeholder: opts.countPlaceholder || 'e.g. 29x3',
-      value: (cc && cc.count) || ''
-    });
-    countIn.addEventListener('input', function () {
-      clinicCountEntry(key).count = countIn.value;
-      touch();
-      updateDressBanner();
-    });
-    row.appendChild(countIn);
+    if (po) {
+      // how many and when (chief, 12/7/2026) — CPEC: when only
+      row.appendChild(po.count ? clinicField(key, 'count', 'clinic-count', '# post-ops')
+        : el('span', { class: 'clinic-count-none', 'aria-hidden': 'true' }));
+      var tail = el('span', { class: 'clinic-po-tail' }, [clinicField(key, 'time', 'clinic-time', 'time')]);
+      if (cc && trim(cc.extra)) tail.appendChild(clinicField(key, 'extra', 'clinic-extra', 'note')); // a note from before
+      row.appendChild(tail);
+      return row;
+    }
 
-    var extraIn = el('input', {
-      type: 'text', class: 'clinic-extra', placeholder: 'note',
-      value: (cc && cc.extra) || ''
-    });
-    extraIn.addEventListener('input', function () {
-      clinicCountEntry(key).extra = extraIn.value;
-      touch();
-      updateDressBanner();
-    });
-    row.appendChild(extraIn);
-
+    row.appendChild(clinicField(key, 'count', 'clinic-count', 'e.g. 29x3'));
+    row.appendChild(clinicField(key, 'extra', 'clinic-extra', 'note'));
     return row;
   }
 
@@ -2353,9 +2569,7 @@
     // '<label>|day' end-to-end.
     host.appendChild(el('div', { class: 'clinic-group-h', text: 'Post-ops' }));
     POST_OP_ROWS.forEach(function (po) {
-      host.appendChild(clinicRowEl(po.label, 'day', {
-        standing: true, subLabel: po.sub || '', countPlaceholder: '# post-ops'
-      }));
+      host.appendChild(clinicRowEl(po.label, 'day', { standing: true, subLabel: po.sub || '', postOp: po }));
     });
     host.appendChild(el('div', { class: 'clinic-group-h', text: 'Clinic sessions' }));
 
@@ -2376,38 +2590,11 @@
     if (!any) host.appendChild(el('p', { class: 'empty-note', text: 'No block-schedule clinic sessions on this date.' }));
   }
 
-  /* CPEC surgical block sheet lineup card (UISPEC3 §D). Engine.cpecForDate /
-     SCHED_DATA.cpecSheet may be absent while section A lands — guard
-     everything; the card simply shows nothing without them. */
+  /* The CPEC surgical block sheet lives in the Library (CPEC sheet page).
+     The Surgery tab no longer pre-fills from it — cases there are entered
+     by hand (chief, 12/7/2026: "we want to be manual here"). */
 
   var CPEC_SITE_LABELS = { SP: 'Stadium', CH: 'Cherry Hill' };
-  var CPEC_GROUPS = [
-    { key: 'surg1', label: 'Surg 1' },
-    { key: 'surg5', label: 'Surg 5' },
-    { key: 'willsOR', label: 'Wills OR' },
-    { key: 'retina', label: 'Retina resident' },
-    { key: 'private', label: 'Private only' }
-  ];
-
-  function cpecInfo() {
-    if (!window.Engine || typeof window.Engine.cpecForDate !== 'function') return null;
-    try {
-      return window.Engine.cpecForDate(App.state.date, data());
-    } catch (e) {
-      if (window.console) console.error('cpecForDate failed', e);
-      return null;
-    }
-  }
-
-  // Covering resident from TODAY'S roster for a sheet `cover` key. The
-  // resolution itself lives in Engine.cpecCoverName (pure + Node-testable);
-  // in particular the retina cover must NOT come from clinics['Retina'] alone:
-  // on 3rd Wednesdays — the only day the sheet uses it — the pgy4 retina
-  // resident is moved to 'Tabas Cataracts' by the block-4 override.
-  function cpecCoverName(cover) {
-    if (!window.Engine || typeof window.Engine.cpecCoverName !== 'function') return '';
-    return window.Engine.cpecCoverName(App.roster || {}, cover) || '';
-  }
 
   // 'Markovitz 1:00 (3) · Stadium' — shown verbatim-ish from the sheet.
   function cpecEntryText(e) {
@@ -2420,206 +2607,9 @@
     return t;
   }
 
-  function cpecAlreadyAdded(surgeon, start) {
-    return (App.state.cases || []).some(function (c) {
-      return trim(c.surgeon) === trim(surgeon) && trim(c.start) === trim(start);
-    });
-  }
-
-  // Private sheet entries drop their sheet time on add (addCpecPrivate leaves
-  // start empty), so 'added' means: a Privates-section case for this surgeon
-  // already exists. Never match other sections — a blank-start Wills/JHN case
-  // for the same surgeon must not disable '+ Add to Privates'.
-  function cpecPrivateAdded(surgeon) {
-    return (App.state.cases || []).some(function (c) {
-      return c.section === 'private' && trim(c.surgeon) === trim(surgeon);
-    });
-  }
-
-  // Whoever stands in for `name` while they are out during `spans` (Out
-  // today) — the first session's coverer the busy time touches; '' if none.
-  function standInDuring(name, spans) {
-    var b = App.board;
-    if (!b || !b.standIn || !window.Assign || !window.Assign.sessionsOfSpans) return '';
-    var sess = window.Assign.sessionsOfSpans(spans);
-    for (var i = 0; i < sess.length; i++) {
-      var si = b.standIn(name, sess[i]);
-      if (si) return si;
-    }
-    return '';
-  }
-
-  // Who takes a CPEC-sheet list today: the sheet's cover (Surg 1 / Surg 5 /
-  // Wills OR / Retina), or whoever stands in for them while they are out.
-  // -> { name, for, out } — out: the cover is out and nobody stands in.
-  function cpecActing(e) {
-    var cover = cpecCoverName(e.cover);
-    if (!cover || !App.board || !window.Status) return { name: cover, for: '', out: false };
-    var draft = { start: e.time || '', count: e.count || 1, serviceCount: e.count || 1, category: 'cataract' };
-    var spans = window.Status.caseSpans(draft, data()).spans;
-    if (App.board.statusDuringSpans(cover, spans).kind !== 'out') return { name: cover, for: '', out: false };
-    var si = standInDuring(cover, spans);
-    return si ? { name: si, for: cover, out: false } : { name: '', for: cover, out: true };
-  }
-
-  function addCpecCase(e, opts) {
-    // Stadium (the ASC) and Cherry Hill lists go in their own section
-    var section = ASC_SITES[e.site] ? 'other' : 'wills';
-    var c = newCase(section);
-    c.surgeon = e.attending || '';
-    c.start = e.time || '';           // 'AM TF' goes in start as text
-    if (e.count != null) c.count = e.count;
-    // The sheet's lists are resident lists (its colours say who covers), so
-    // all service until someone lowers it from NextGen / Cerner — which is
-    // also how a pasted schedule reads them back. (It was 0, which made a
-    // list whose cover is out a "private" list nobody was asked to fill.)
-    c.serviceCount = c.count;
-    c.category = 'cataract';
-    var noteBits = [];
-    var site = CPEC_SITE_LABELS[e.site];
-    if (site) noteBits.push(site);
-    if (e.note) noteBits.push(e.note);
-    c.notes = noteBits.join('; ');
-    // The sheet says who covers. If that resident is out today, whoever
-    // covers them takes the list; out with nobody covering → left open so
-    // the suggestion walks the chain instead.
-    var act = cpecActing(e);
-    var outNote = act.out ? act.for : '';
-    c.assigned = act.name;
-    App.state.cases.push(c);
-    caseSectionOpen[section] = true;
-    if (!opts || !opts.batch) {
-      touch();
-      computeBoard();
-      renderSurgeryTab();
-      toast(outNote ? 'Case added — ' + outNote + ' is out today, so it is left unassigned'
-        : 'Case added from the CPEC sheet — everything stays editable', !outNote);
-    }
-    return outNote;
-  }
-
-  function addAllCpec(entries) {
-    var n = 0;
-    var outs = [];
-    entries.forEach(function (e) {
-      if (e.privateOnly || !e.cover) {
-        if (!cpecPrivateAdded(e.attending || '')) { addCpecPrivate(e, { batch: true }); n++; }
-        return;
-      }
-      if (cpecAlreadyAdded(e.attending || '', e.time || '')) return;
-      var o = addCpecCase(e, { batch: true });
-      if (o && outs.indexOf(o) === -1) outs.push(o);
-      n++;
-    });
-    touch();
-    computeBoard();
-    renderSurgeryTab();
-    toast(n ? 'Added ' + n + ' from the CPEC sheet' + (outs.length ? ' — ' + outs.join(', ') + ' out, left unassigned' : '')
-      : 'Everything on the sheet is already added');
-  }
-
-  function addCpecPrivate(e, opts) {
-    var c = newCase('private');
-    c.surgeon = e.attending || '';
-    if (e.count != null) c.count = e.count;
-    c.serviceCount = 0;
-    App.state.cases.push(c);
-    caseSectionOpen.private = true;
-    if (opts && opts.batch) return;
-    touch();
-    computeBoard();
-    renderSurgeryTab();
-    toast('Added to Privates from the CPEC sheet');
-  }
-
-  // The CPEC sheet as a prefill banner: what the sheet has for this date,
-  // "Add all" in one click, per-attending picks behind "Choose…". Once
-  // everything is on the list it shrinks to one quiet line.
-  var cpecChooseOpen = false;
-  function renderCpecCard() {
-    var host = $('cpecCard');
-    if (!host) return;
-    clearNode(host);
-    var info = cpecInfo();
-    var entries = (info && info.entries) || [];
-    if (!entries.length) return; // weekend / out-of-year / sheet not loaded
-
-    var r = App.roster || {};
-    var when = (r.nth && r.weekdayLabel) ? ordinal(r.nth) + ' ' + r.weekdayLabel : '';
-    function isAdded(e) {
-      return (e.privateOnly || !e.cover) ? cpecPrivateAdded(e.attending || '') : cpecAlreadyAdded(e.attending || '', e.time || '');
-    }
-    var pending = entries.filter(function (e) { return !isAdded(e); });
-
-    if (!pending.length) {
-      host.appendChild(el('div', { class: 'cpec-banner done' }, [
-        el('span', { text: '✓ CPEC sheet' + (when ? ' (' + when + ')' : '') + ' — all ' + entries.length + ' on the list below' })
-      ]));
-      return;
-    }
-
-    var banner = el('div', { class: 'cpec-banner' });
-    var summary = el('div', { class: 'cpec-banner-text' });
-    summary.appendChild(el('b', { text: 'CPEC sheet' + (when ? ' · ' + when : '') }));
-    var svc = pending.filter(function (e) { return !e.privateOnly && e.cover; });
-    var prv = pending.length - svc.length;
-    var parts = svc.map(function (e) {
-      var act = cpecActing(e);
-      var cov = act.name ? act.name + (act.for ? ' (for ' + act.for + ')' : '') : (act.out ? act.for + ' (out — left open)' : '');
-      return (e.attending || '?') + (e.time ? ' ' + e.time : '') + (e.count != null ? ' ×' + e.count : '') + (cov ? ' → ' + cov : '');
-    });
-    if (prv) parts.push(prv + ' private');
-    summary.appendChild(el('span', { class: 'cpec-banner-list', text: parts.join(' · ') }));
-    banner.appendChild(summary);
-    var actions = el('div', { class: 'cpec-banner-actions' }, [
-      el('button', {
-        type: 'button', class: 'btn btn-primary btn-small', text: 'Add all ' + pending.length,
-        onclick: function () { addAllCpec(entries); }
-      })
-    ]);
-    var choose = el('details', { class: 'cpec-choose', open: cpecChooseOpen });
-    choose.addEventListener('toggle', function () { cpecChooseOpen = choose.open; });
-    choose.appendChild(el('summary', { class: 'btn btn-small', text: 'Choose…' }));
-    var pop = el('div', { class: 'cpec-choose-list' });
-    CPEC_GROUPS.forEach(function (g) {
-      var list = entries.filter(function (e) {
-        if (g.key === 'private') return !!e.privateOnly || !e.cover;
-        return !e.privateOnly && e.cover === g.key;
-      });
-      if (!list.length) return;
-      var head = el('div', { class: 'cpec-group-title', text: g.label });
-      if (g.key !== 'private') {
-        var cov = cpecCoverName(g.key);
-        if (cov) head.appendChild(el('span', { class: 'cpec-cover', text: '→ ' + cov + outCoverSuffix(cov) }));
-      }
-      pop.appendChild(head);
-      list.forEach(function (e) {
-        var isPrivate = g.key === 'private';
-        var added = isAdded(e);
-        pop.appendChild(el('div', { class: 'cpec-row' }, [
-          el('span', { class: 'cpec-entry', text: cpecEntryText(e) }),
-          el('button', {
-            type: 'button', class: 'btn btn-small cpec-add', disabled: added,
-            text: added ? 'added' : '+ Add',
-            onclick: function () { if (isPrivate) addCpecPrivate(e); else addCpecCase(e); }
-          })
-        ]));
-      });
-    });
-    pop.appendChild(el('p', {
-      class: 'field-hint cpec-note',
-      text: 'From the CPEC sheet effective 5/1/2026 (nth weekday of the month) — confirm against Cerner/NextGen. Counts are the sheet’s and stay editable.'
-    }));
-    choose.appendChild(pop);
-    actions.appendChild(choose);
-    banner.appendChild(actions);
-    host.appendChild(banner);
-  }
-
   function renderSurgeryTab() {
     computeSuggestions();
     renderSurgeryToolbar();
-    renderCpecCard();
     renderCaseSections();
   }
 
@@ -2925,7 +2915,7 @@
       var noCover = (av.noCoverTexts || ['PT', 'Day Float']).concat(av.pullFirstTexts || ['Retina', 'Retina Private', 'Uveitis']).indexOf(duty) !== -1;
       line.appendChild(residentPicker(a[key], function (v) { a[key] = v; outChanged(); }, {
         session: s, hideNames: [a.name].concat(others), emptyLabel: noCover ? 'no cover needed…' : 'covered by…',
-        extra: [{ value: 'NC', text: 'NC — not covered' }]
+        extra: [{ value: 'NC', text: 'NC — not covered' }], order: COVER_GROUP_ORDER
       }));
       var cov = a[key];
       if (cov && cov !== 'NC') {
@@ -3560,10 +3550,23 @@
     var b = App.board;
     var info = b.caseInfo[c.id];
     var item = el('div', { class: 'db-list' + (c.done ? ' done' : '') });
-    var box = el('input', { type: 'checkbox', 'aria-label': 'Done: ' + caseListLabel(c) + ' (' + who + ')' });
-    box.checked = !!c.done;
-    box.addEventListener('change', function () {
-      if (box.checked) {
+    var start = caseStartText(c);
+    var since = s === 'pm' && info.start < b.noon;
+    item.appendChild(el('span', { class: 'db-list-text' }, [
+      caseListLabel(c),
+      el('span', { class: 'plan-via', text: (since ? ' · since the morning' : start ? ' · ' + start : '') + (c.addOn ? ' · add-on' : '') })
+    ]));
+    // A labelled button rather than a bare checkbox (chief, 12/7/2026: "i am
+    // not sure what the check marks are"): the app never guesses when a list
+    // ends, so marking it done is what frees the resident from that minute.
+    var btn = el('button', {
+      type: 'button', class: 'done-btn' + (c.done ? ' on' : ''),
+      'aria-pressed': c.done ? 'true' : 'false',
+      title: c.done ? 'Undo — the list is still going' : 'The list is finished — ' + who + ' shows as free from now',
+      text: c.done ? '✓ Done' : 'Mark done'
+    });
+    btn.addEventListener('click', function () {
+      if (!c.done) {
         var at = info.end;
         if (isToday()) at = Math.min(Math.max(nowMinutes(), b.dayStart), b.dayEnd);
         at = Math.round(at / 5) * 5;
@@ -3577,13 +3580,7 @@
       touch();
       refreshEverything();
     });
-    item.appendChild(el('label', { class: 'done-check' }, [box]));
-    var start = caseStartText(c);
-    var since = s === 'pm' && info.start < b.noon;
-    item.appendChild(el('span', { class: 'db-list-text' }, [
-      caseListLabel(c),
-      el('span', { class: 'plan-via', text: (since ? ' · since the morning' : start ? ' · ' + start : '') + (c.addOn ? ' · add-on' : '') })
-    ]));
+    item.appendChild(btn);
     if (c.done) {
       var tin = el('input', {
         type: 'time', class: 'done-time', step: '300', 'aria-label': 'Done at',
@@ -3596,7 +3593,7 @@
         touch();
         refreshEverything();
       });
-      item.appendChild(el('span', { class: 'done-when' }, ['done ', tin]));
+      item.appendChild(el('span', { class: 'done-when' }, ['at ', tin]));
     }
     return item;
   }
@@ -3616,9 +3613,11 @@
         return trim(c.assigned) === n && info && info.start < b.noon && !assignedOutCase(c);
       });
       if (am.cls !== 'or' && !amLists.length) return;
+      var bk = amLists.map(function (c) { return trim(c.backup); }).filter(function (x) { return x && x !== 'NC'; });
       rows.push({
         name: n, from: amLists.length ? amLists.map(caseListLabel).join(', ') : am.text,
-        clinic: pm.text, covering: pm.covering && pm.covering !== n ? pm.covering : ''
+        clinic: pm.text, covering: pm.covering && pm.covering !== n ? pm.covering : '',
+        backup: bk[bk.length - 1] || ''
       });
     });
     return rows.sort(function (x, y) { return yearRank(x.name) - yearRank(y.name); });
@@ -3718,7 +3717,7 @@
     var S = window.Status;
     var card = el('div', { class: 'card day-board' });
     card.appendChild(el('h2', {}, ['Who’s free, who’s operating ', el('span', {
-      class: 'h-note', text: 'Check a list off when it is done — they are free from then.'
+      class: 'h-note', text: 'The app never guesses when a list ends: press “Mark done” when one finishes and that resident shows as free from then.'
     })]));
 
     var moves = orToClinic();
@@ -3732,7 +3731,8 @@
           el('span', { class: 'db-tag', text: whoTag(m.name) }),
           ' ' + m.from + ' → ',
           el('b', { text: m.clinic }),
-          m.covering ? el('span', { class: 'plan-via', text: ' (covering ' + m.covering + ')' }) : null
+          m.covering ? el('span', { class: 'plan-via', text: ' (covering ' + m.covering + ')' }) : null,
+          m.backup ? el('span', { class: 'plan-via', text: ' · backup ' + m.backup + ' if the list runs late' }) : null
         ]));
       });
       band.appendChild(ul);
@@ -4395,7 +4395,7 @@
   var FLOW_STEPS = [
     { title: 'Out today', you: 'Who is out — all day, AM or PM — and who covers each session, or NC.', app: 'The coverer does the absent resident’s job that session: duty and place in every chain. Night Float is automatic.' },
     { title: 'Roster', you: 'Check Night Float, add lectures.', app: 'Surg 1–5, WER, consults and clinics from the block schedule — with whoever covers anyone out.' },
-    { title: 'Surgery', you: 'Add the CPEC-sheet lists and the cases from the EMRs: Wills · Stadium / Cherry Hill · JHN · Privates.', app: 'Suggests a resident per case, in the how-to’s order, skipping anyone out or busy; asks for a backup when a case pulls someone from clinic.' },
+    { title: 'Surgery', you: 'Add the cases from the EMRs by hand: Wills · Stadium / Cherry Hill · JHN · Privates (the CPEC sheet is in the Library).', app: 'Suggests a resident per case, in the how-to’s order, skipping anyone out or busy; names the clinic backup from the flow chart when a case pulls someone from clinic — or a morning list could run into their afternoon clinic.' },
     { title: 'Clinics', you: 'Patient counts from the EMRs.', app: 'Shows who is out or pulled into a case, and who covers; anything left short is listed first.' },
     { title: 'Coverage', you: 'On the day: check in with whoever is operating and check their lists off; plan a globe or add-ons.', app: 'What is still open, then the day at a glance — AM and PM: who is operating, who goes from a morning OR to an afternoon clinic, who is free, who is out — and who takes each add-on.' },
     { title: 'Preview & Copy', you: 'Copy and send.', app: 'The schedule in the usual format, and a warning for anything still open.' }
@@ -4434,7 +4434,7 @@
     day.appendChild(ol);
     day.appendChild(el('div', { class: 'flow-board' }, [
       el('b', { text: 'One live board' }),
-      el('span', { text: ' — who is out, operating, in clinic, on a fixed duty, or free, AM and PM. No case times are guessed: a list counts for its half-day until it is checked off. Steps 1–4 build it; Coverage keeps it current through the day.' })
+      el('span', { text: ' — who is out, operating, in clinic, on a fixed duty, or free, AM and PM. No case times are guessed: a list counts for its half-day until it is marked done. Steps 1–4 build it; Coverage keeps it current through the day.' })
     ]));
     return day;
   }
@@ -4614,7 +4614,7 @@
   function clinicFlowCard() {
     var cl = refCard('Who covers a clinic');
     cl.appendChild(fcFlow([
-      fcNode('start', 'Someone leaves a clinic', 'Pulled into a case, or covering someone who is out.'),
+      fcNode('start', 'Someone leaves a clinic', 'Pulled into a case, covering someone who is out — or a morning list that could run into their afternoon clinic (then: who covers if it runs late).'),
       fcArrow(),
       fcDecision('Retina or Uveitis?', 'Yes', fcNode('ok', 'No cover needed', 'Pull from them first.'), 'No'),
       fcNode('check', 'Step 12 — the clinic-coverage chain', [chainChips('clinicCoverage'),
@@ -4713,7 +4713,7 @@
     [
       { tab: 'out', num: '1', title: 'Out today', text: 'Check the Google Calendar first. Press “No one out”, or add who is out (all day / AM / PM) and pick who covers each session — or NC. Anyone out disappears from every dropdown, and whoever covers them takes over their duty and their place in every chain (cover Surg 2 and you are Surg 2 that session).' },
       { tab: 'roster', num: '2', title: 'Roster', text: 'Everyone’s block assignment, Surg 1–5 (Surg 3 and 4 are all day), WER, consults and clinics fill in automatically. Night Float comes from the call schedule; Day Float covers only the Night Float resident.' },
-      { tab: 'surgery', num: '3', title: 'Surgery', text: 'Add the CPEC-sheet cataracts (Stadium / Cherry Hill lists go in their own section), then copy the rest of the case list out of Cerner/NextGen. Each case shows the suggested resident — one click to accept — and the dropdowns show who is free at that time.' },
+      { tab: 'surgery', num: '3', title: 'Surgery', text: 'Type the case list out of Cerner/NextGen — Wills, Stadium / Cherry Hill, JHN, Privates (the CPEC sheet is in the Library to check against). Each case shows the suggested resident — one click to accept — and, when a case takes someone from clinic, the clinic backup from the flow chart.' },
       { tab: 'clinics', num: '4', title: 'Clinics', text: 'Patient counts from the EMRs. Each clinic shows who is out or pulled into a case and who covers; anything left short is listed at the top.' },
       { tab: 'coverage', num: '5', title: 'Coverage', text: 'Everything still open from every tab, today’s roles, then the day at a glance, AM and PM: who is operating (check each list off when it is done — no times are guessed), who goes from a morning OR to an afternoon clinic, who is free, who is out. Then a globe or add-ons, and the add-on call names.' },
       { tab: 'preview', num: '6', title: 'Preview & Copy', text: 'The document, exactly in the usual format — Copy formatted and paste.' },
@@ -5642,7 +5642,6 @@
     if (key !== null && key.indexOf(LS_PREFIX) !== 0) return;
     if (document.body.classList.contains('home-active')) {
       updateHomeCreate();
-      renderHomeRecent();
       renderHomeResume();
       return;
     }
@@ -5802,7 +5801,7 @@
 
   // The landing page: what it is for, the date picker with quick dates, a live
   // preview of the chosen day (straight from the block schedule, plus the
-  // saved draft's progress), the six steps, and recent days.
+  // saved draft's progress) and the six steps.
 
   function isoPlus(iso, n) {
     var d = parseISO(iso);
@@ -5817,7 +5816,7 @@
     return iso < today ? 'Past day' : 'Coming up';
   }
 
-  // What a saved day already holds — for the preview and the recent cards.
+  // What a saved day already holds — for the preview and the resume card.
   function draftSummary(iso) {
     var raw = lsGet(LS_PREFIX + iso);
     if (!raw) return null;
@@ -6057,31 +6056,6 @@
     btn.onclick = function () { enterApp(last.date, last.tab); };
   }
 
-  function renderHomeRecent() {
-    var host = $('homeRecent');
-    if (!host) return;
-    clearNode(host);
-    var dates = savedDayISOs().reverse().slice(0, 4);
-    if (!dates.length) {
-      host.classList.add('hidden');
-      return;
-    }
-    host.classList.remove('hidden');
-    host.appendChild(el('div', { class: 'home-recent-label', text: 'Recent days' }));
-    var grid = el('div', { class: 'recent-grid' });
-    dates.forEach(function (dISO) {
-      var d = parseISO(dISO);
-      grid.appendChild(el('button', {
-        type: 'button', class: 'recent-card',
-        onclick: function () { enterApp(dISO); }
-      }, [
-        el('b', { text: WEEKDAY_NAMES[d.getDay()].slice(0, 3) + ' ' + fmtMDYY(d) }),
-        el('span', { text: draftText(draftSummary(dISO)) || 'saved' })
-      ]));
-    });
-    host.appendChild(grid);
-  }
-
   // Big button + preview follow the chosen date: 'Start Monday 9/28/26 →',
   // or 'Continue Monday 9/28/26 →' when a draft exists for it.
   function updateHomeCreate() {
@@ -6184,7 +6158,6 @@
     buildIris();
     renderHomeSteps();
     updateHomeCreate();
-    renderHomeRecent();
     renderHomeResume();
   }
 

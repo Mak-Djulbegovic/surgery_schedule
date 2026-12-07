@@ -415,10 +415,16 @@
       }
     }
     var count = '';
+    var time = '';
+    var sergott = false;
+    var postOp = / PO$/.test(label);
     var extra = [];
     parens.join(', ').split(/\s*,\s*/).forEach(function (p) {
       p = trim(p);
       if (!p) return;
+      if (/^sergott$/i.test(p)) { sergott = true; return; } // 'Neuro AM (Sergott)'
+      var at = postOp && !count && !time ? /^(\d+)?\s*@\s*(.+)$/.exec(p) : null; // '3 @ 1:00 PM'
+      if (at) { count = at[1] || ''; time = trim(at[2]); return; }
       if (!count && /^\d+(?:\s*x\s*\d+)?(?:\s|$)/i.test(p)) count = p;
       else extra.push(p);
     });
@@ -432,6 +438,8 @@
           if (!item) return;
           var st = /^(.*?)\s*\(for\s+(.+)\)$/i.exec(item); // app format 'Hamou (for Ransone)'
           var n = nameAt(st ? st[1] : item, names);
+          // a post-op row may name someone off the roster (typed in the app)
+          if (!n && postOp) { staff.push({ name: item, only: null }); return; }
           if (!n) { extra.push(item); return; }
           var only = null;
           var left = trim(st ? '' : item.slice(n.length));
@@ -441,7 +449,7 @@
           if (left) extra.push(left.replace(/^\+\s*/, '+'));
         });
     }
-    return { label: label, sessions: sessions, count: count, extra: extra.join('; '), staff: staff };
+    return { label: label, sessions: sessions, count: count, extra: extra.join('; '), time: time, sergott: sergott, staff: staff };
   }
 
   /* ------------------------------------------------------------------ */
@@ -516,7 +524,7 @@
         if (cl.notClinic) { out.notClinics.push(raw); return; }
         cl.sessions.forEach(function (s) {
           out.clinics.push({
-            label: cl.label, session: s, count: cl.count, extra: cl.extra,
+            label: cl.label, session: s, count: cl.count, extra: cl.extra, time: cl.time, sergott: cl.sergott,
             staff: cl.staff.filter(function (p) { return !p.only || p.only === s || s === 'day'; }).map(function (p) { return p.name; })
           });
         });
@@ -644,7 +652,11 @@
     day.clinicCounts = {};
     day.clinicStaffOverrides = {};
     parsed.clinics.forEach(function (cl) {
-      if (cl.count || cl.extra) day.clinicCounts[cl.label + '|' + cl.session] = { count: cl.count, extra: cl.extra };
+      if (!cl.count && !cl.extra && !cl.time && !cl.sergott) return;
+      var cc = { count: cl.count, extra: cl.extra };
+      if (cl.time) cc.time = cl.time;
+      if (cl.sergott) cc.sergott = true;
+      day.clinicCounts[cl.label + '|' + cl.session] = cc;
     });
     // Clinic staff: who the paste lists vs who the block schedule (plus who is
     // out) would put there. Only listed clinics change — a hand-typed schedule

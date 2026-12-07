@@ -30,7 +30,8 @@ by a revert.
 
 ## Changes, newest first
 
-- (#30) · 2026-12-06 — Glaucoma, Cornea and Plastics post-op rows under CPEC PO; post-ops print first under Clinics
+- (#31) · 2026-12-07 — Password screen; clinic backups from the flow chart on Surgery (incl. a morning list before an afternoon clinic); no CPEC prefill or Recent days; post-ops: PGY-4 pickers, number + time; out residents stay in the clinic bubble beside their cover; Neuro "Sergott?"; Mark done on Coverage; Pull first on top when covering an absence
+- `e0e1af2` · 2026-12-06 — Glaucoma, Cornea and Plastics post-op rows under CPEC PO; post-ops print first under Clinics (#30)
 - `1d82c8e` · 2026-12-06 — Night Float filled from the call sheet through 3/7/27; the holiday block shows no Night Float (#29)
 - `ebdac5a` · 2026-12-05 — One line per person on the double-check card (#28)
 - `53d9aec` · 2026-12-05 — Walk-through fixes: weekday default, one dress chip, distinct headings (#27)
