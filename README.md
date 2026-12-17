@@ -18,19 +18,22 @@ Everything you type stays in your own browser (localStorage), saved per date.
 
 ## What it does
 
-| Automatic (from the block schedules) | Manual (from the EMRs / calendars) |
+| Automatic (from the block schedules and the Wills calendars) | Manual (from the EMRs) |
 |---|---|
-| Surg 1–5 assignments for any date | Who is out, and who covers each session (or NC) |
-| WER, Jeff/Cooper Consults, Day Float, taskmasters | OR case list (surgeon, counts, start, service vs private) |
-| Clinic staffing rosters (AM/PM) | Clinic patient counts |
-| Nth-weekday rules (Peds OR 4th Tues, Plastics OR 4th Wed, …) | Lectures, add-on call names |
+| Surg 1–5 assignments for any date | OR case list (surgeon, counts, start, service vs private) |
+| WER, Jeff/Cooper Consults, Day Float, taskmasters | Clinic patient counts, post-ops |
+| Clinic staffing rosters (AM/PM) | Sick calls and anything not on the calendars |
+| Nth-weekday rules (Peds OR 4th Tues, Plastics OR 4th Wed, …) | Add-on call names |
 | Cooper buddy call, Night Float (from the call schedule) | Any override you want — nothing is locked |
+| Who is out and who covers (Wills Vacation: Residents), lectures (Wills Didactics) — once connected | |
 | Who is free / in a case / in clinic at any time, and every clinic gap | |
 
 The six tabs follow the "How to Surgical Schedule" order:
 
-1. **Out today** — "No one out — 24 strong", or who is out (all day / AM /
-   PM) and who covers each session, or NC. Prints as
+1. **Out today** — filled in from the Wills Vacation: Residents calendar
+   (each absence shows the entry as written there, to check), then "No one
+   out — 24 strong", or who is out (all day / AM / PM) and who covers each
+   session, or NC. Prints as
    `Ransone (CPEC/Plastics) c/b Patel AM (Uveitis) | Hamou PM (CPEC)`.
    Anyone out disappears from every dropdown, and whoever covers them does
    their job for that session — their duty and their place in every chain:
@@ -158,6 +161,31 @@ app — never your entered data.
   shared computer, use your own browser profile (or your phone) so your
   drafts stay yours.
 
+## The Wills calendars — lectures and who's out
+
+Each day's **Lectures / Events** fill in from the *Wills Didactics* calendar
+(`- Resident Lecture 7:30 AM (8th Floor Auditorium): Keratitis …`, topic
+taken from the description, never the Zoom details), and any lecture on the
+calendar that is missing from the list is flagged with a one-click "Add".
+**Out today** fills in from *Wills Vacation: Residents*: each entry —
+`Patel (Neuro/CPEC) - c/b Hamou AM (Retina) | nc/ d/s PM (CPEC)` — becomes who
+is out, which sessions, and who covers each (AM/PM-only entries, `n/c`,
+lower-case names and nested brackets included; an entry it can't read is
+listed, never guessed). An entry is added once — remove it and it stays
+removed, with "Add back" offered.
+
+The app has no server, so it reads the two calendars through a small Google
+Apps Script a chief sets up once (Setup → *Wills calendars*, about five
+minutes): copy the script (`js/calendar-script.js`), paste it into a new
+project at script.google.com from an account that has both calendars, deploy
+it as a web app (Execute as: Me · Who has access: Anyone), and paste its URL
+into Setup. **Copy the team link** then connects anyone else's app in one
+tap. The link is kept on each device and never in this public repository —
+anyone who has it can read those two calendars for the next couple of
+months, so keep it within the team. The app re-reads the calendars every
+half hour while it's open (or on "Read again"); the script and the readers
+are tested in `tests/test-calendar.js`.
+
 ## Project structure
 
 ```
@@ -169,6 +197,8 @@ js/status.js          who is out / in a case / in clinic / free, minute by minut
 js/assign.js          case classification + availability-aware assignment/backup suggestions
 js/export.js          document formatting + clipboard
 js/importer.js        reads a pasted schedule back into a day (hand-off)
+js/calendar.js        reads the Wills calendars: lectures, and who is out / who covers
+js/calendar-script.js the Google Apps Script behind the calendar link (Setup copies it)
 js/app.js             UI controller and per-date persistence
 tests/                plain-Node test suites (no dependencies)
 tools/bundle.js       builds the single-file dist/surg-schedule.html
@@ -214,6 +244,7 @@ node tests/test-status.js
 node tests/test-coverage.js
 node tests/test-vacation.js
 node tests/test-import.js
+node tests/test-calendar.js
 ```
 
 The suites verify the engine against a fully known example day (7/22/2026)
