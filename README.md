@@ -182,9 +182,25 @@ it as a web app (Execute as: Me · Who has access: Anyone), and paste its URL
 into Setup. **Copy the team link** then connects anyone else's app in one
 tap. The link is kept on each device and never in this public repository —
 anyone who has it can read those two calendars for the next couple of
-months, so keep it within the team. The app re-reads the calendars every
-half hour while it's open (or on "Read again"); the script and the readers
-are tested in `tests/test-calendar.js`.
+months, so keep it within the team.
+
+The day being built stays matched to the calendars. The app reads them
+again every time a date is picked, a step is opened or the app comes back on
+screen (unless it read them in the last minute), every ten minutes while a
+day is open, and on "Read again". What changed since the day was filled in
+is flagged, never changed silently:
+
+- a vacation entry **edited** on the calendar — the Out today row shows what
+  it says now, with **Update to match** / **Keep as is**;
+- a vacation entry **deleted** from the calendar — **Remove from Out today**
+  / **Keep**;
+- a lecture **moved, renamed, cancelled or added** — flagged under Lectures /
+  Events with **Update the list** (lines typed by hand are kept) / **Keep as
+  is**.
+
+The Out today and Roster tabs carry a badge while anything is flagged, and
+Preview & Copy lists it under "Still open", with the time the calendars were
+last read. The script and the readers are tested in `tests/test-calendar.js`.
 
 ## Project structure
 

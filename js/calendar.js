@@ -299,6 +299,106 @@
     return { absences: absences, unread: unread };
   }
 
+  /* ------------------------------------------------------------------ */
+  /* what changed on the calendars since the day was filled in           */
+  /* ------------------------------------------------------------------ */
+  // The app reads the calendars again on every date picked (chief,
+  // 12/17/2026: "as long as it is up to date when the person is making the
+  // schedule for a day"). An entry is applied to a day once, so an entry
+  // edited or deleted afterwards is flagged here, never changed silently.
+
+  // 'A · B' and 'B · A' are the same two entries.
+  function sameEntries(a, b) {
+    function key(s) { return String(s || '').split(' · ').map(trim).sort().join('\n'); }
+    return key(a) === key(b);
+  }
+
+  // Out today's rows that came from the vacation calendar, against what it
+  // says for the day now (vacation(…).absences, one per resident).
+  // -> { changed: [{ abs, now }], gone: [abs] }
+  function reviewAbsences(dayAbsences, calAbsences) {
+    var out = { changed: [], gone: [] };
+    (dayAbsences || []).forEach(function (a) {
+      if (!a || !a.cal || !a.cal.id) return; // typed by hand — not the calendar's
+      var name = trim(a.name);
+      var now = (calAbsences || []).filter(function (c) { return c.name === name; })[0];
+      if (!now) out.gone.push(a);
+      else if (!sameEntries(now.title, a.cal.title)) out.changed.push({ abs: a, now: now });
+    });
+    return out;
+  }
+
+  // Lectures / Events against the calendar's lectures(…) for the day.
+  // `base` is the calendar's lines as they were when the field was filled in
+  // or last reviewed ([{ title, line }]; null for a day saved before that was
+  // kept). A line edited by hand stays as typed while the calendar keeps it
+  // the same; once the calendar changes it, it is flagged.
+  // -> { missing: [item] (any not in the text),
+  //      added: [item] (missing and new since base),
+  //      changed: [{ item, was }] (the text's line for it differs),
+  //      gone: [{ title, line }] (in base, no longer on the calendar, still in the text) }
+  function reviewLectures(items, text, base) {
+    items = items || [];
+    var lines = String(text || '').split('\n').map(trim);
+    var used = {};
+    function low(s) { return String(s || '').toLowerCase(); }
+    function take(pred) {
+      for (var i = 0; i < lines.length; i++) {
+        if (!used[i] && lines[i] && pred(lines[i])) { used[i] = true; return lines[i]; }
+      }
+      return '';
+    }
+    // the text's line for a title: the calendar's own '- Title …' form first
+    function lineFor(title) {
+      var t = low(title);
+      return take(function (l) { return low(l).indexOf('- ' + t) === 0; }) ||
+        take(function (l) { return low(l).indexOf(t) !== -1; });
+    }
+    var baseLines = base ? base.map(function (b) { return b.line; }) : null;
+    var out = { missing: [], added: [], changed: [], gone: [] };
+    var exact = items.map(function (it) { return !!take(function (l) { return l === it.line; }); });
+    items.forEach(function (it, i) {
+      if (exact[i]) return;
+      var was = lineFor(it.title);
+      if (!was) {
+        out.missing.push(it);
+        if (!baseLines || baseLines.indexOf(it.line) === -1) out.added.push(it);
+        return;
+      }
+      if (baseLines && baseLines.indexOf(it.line) !== -1) return; // the calendar hasn't changed it — the edit is yours
+      out.changed.push({ item: it, was: was });
+    });
+    var onCal = {};
+    items.forEach(function (it) { onCal[low(it.title)] = true; });
+    (base || []).forEach(function (b) {
+      if (onCal[low(b.title)]) return;
+      var still = lineFor(b.title);
+      if (still) out.gone.push({ title: b.title, line: still });
+    });
+    return out;
+  }
+
+  // The text with a review applied: changed lines replaced in place, gone
+  // lines dropped, missing ones added at the end; every other line kept.
+  function applyLectureReview(text, review) {
+    var lines = String(text || '').split('\n');
+    var done = {};
+    function at(line) {
+      for (var i = 0; i < lines.length; i++) if (!done[i] && trim(lines[i]) === line) { done[i] = true; return i; }
+      return -1;
+    }
+    (review.changed || []).forEach(function (c) { var i = at(c.was); if (i !== -1) lines[i] = c.item.line; });
+    (review.gone || []).forEach(function (g) { var i = at(g.line); if (i !== -1) lines[i] = null; });
+    var body = lines.filter(function (l) { return l !== null; }).join('\n').replace(/\s+$/, '');
+    var add = (review.missing || []).map(function (m) { return m.line; }).join('\n');
+    return body && add ? body + '\n' + add : body || add;
+  }
+
+  // What to keep as the calendar's lines once the field is filled or reviewed.
+  function lectureBase(items) {
+    return (items || []).map(function (it) { return { title: it.title, line: it.line }; });
+  }
+
   var CalendarFeed = {
     normEvent: normEvent,
     clockOf: clockOf,
@@ -307,7 +407,11 @@
     lectures: lectures,
     missingLectures: missingLectures,
     parseVacation: parseVacation,
-    vacation: vacation
+    vacation: vacation,
+    reviewAbsences: reviewAbsences,
+    reviewLectures: reviewLectures,
+    applyLectureReview: applyLectureReview,
+    lectureBase: lectureBase
   };
 
   if (typeof window !== 'undefined') window.CalendarFeed = CalendarFeed;
