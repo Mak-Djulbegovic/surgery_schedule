@@ -1791,6 +1791,15 @@ select.imp-type.unset { border-color: var(--amber-border); background: var(--amb
 .lec-hint { display: block; margin-top: 3px; }
 .lec-hint.warn { color: var(--amber-text); font-weight: 600; }
 .lec-hint .btn-link { font-size: 12px; padding: 0 2px; }
+.lec-flag { margin-top: 2px; }
+.lec-flag b { font-weight: 700; }
+.lec-flag-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+
+/* Out today: a calendar entry edited or deleted after it was added */
+.cal-flag { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cal-flag .abs-cal-text { color: inherit; font-style: italic; }
+.cal-flag-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.cal-note.warn { color: var(--amber-text); font-weight: 600; }
 
 /* landing: a one-tap team link */
 .cal-connect {

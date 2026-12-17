@@ -30,6 +30,7 @@ by a revert.
 
 ## Changes, newest first
 
+- 2026-12-17 — The Wills calendars are read again on every date picked (and each step, and coming back to the app); entries and lectures edited or deleted on the calendars after the day was filled in are flagged with one-tap Update / Keep
 - (#33) · 2026-12-17 — Lectures and who's out fill in from the Wills Didactics and Wills Vacation calendars (Setup → Wills calendars)
 - `72b6854` · 2026-12-07 — Password screen removed (not needed) (#32)
 - `450976f` · 2026-12-07 — Password screen; clinic backups from the flow chart on Surgery (incl. a morning list before an afternoon clinic); no CPEC prefill or Recent days; post-ops: PGY-4 pickers, number + time; out residents stay in the clinic bubble beside their cover; Neuro "Sergott?"; Mark done on Coverage; Pull first on top when covering an absence (#31)

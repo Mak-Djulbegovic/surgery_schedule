@@ -172,5 +172,77 @@ var gerr = JSON.parse(gbox.doGet({ parameter: {} }).body);
 ok(gerr.errors.length === 1 && /vacation: this account has no calendar “Wills Vacation: Residents”/.test(gerr.errors[0]) && gerr.didactics.length === 1,
   'script: a calendar the account cannot see is named, the other still read — ' + JSON.stringify(gerr.errors));
 
+/* ---------- read again: what changed on the calendars since the day was filled in ---------- */
+// Out today rows that came from the vacation calendar, against what it says now
+function row(name, title) { return { name: name, am: true, pm: true, cal: { id: name + '-ev', title: title } }; }
+var parekh = row('Parekh', 'Parekh (glaucoma lasers / plastics) c/b desimone (cpec n/c d/s AM) | c/b Cotton (PT PM)');
+var aguwa = row('Aguwa', 'Aguwa (CPEC/CPEC) c/b n/c d/s');
+var twice = row('Samuel', 'Samuel AM (Surg 4) c/b Bair · Samuel PM (Surg 4) c/b Bair');
+var typed = { name: 'Hamou', am: true, pm: false }; // typed by hand — never flagged
+var calNow = [
+  { id: 'Parekh-ev', name: 'Parekh', title: 'Parekh (glaucoma lasers / plastics) c/b Tang (cpec n/c d/s AM) | c/b Cotton (PT PM)' },
+  { id: 'Samuel-ev', name: 'Samuel', title: 'Samuel PM (Surg 4) c/b Bair · Samuel AM (Surg 4) c/b Bair' }
+];
+var ra = C.reviewAbsences([parekh, aguwa, twice, typed], calNow);
+eq(ra.changed.map(function (c) { return c.abs.name + ' → ' + c.now.title; }).join(' | '),
+  'Parekh → ' + calNow[0].title, 'review: an entry edited on the calendar is flagged with what it says now');
+eq(ra.gone.map(function (a) { return a.name; }).join(','), 'Aguwa', 'review: an entry deleted from the calendar is flagged');
+ok(!ra.changed.some(function (c) { return c.abs === twice; }), 'review: the same two entries in another order are not a change');
+eq(C.reviewAbsences([parekh], [{ id: 'other-id', name: 'Parekh', title: parekh.cal.title }]).changed.length, 0,
+  'review: the entry recreated with the same words (a new event) is not a change');
+
+// Lectures / Events against the calendar's lectures for the day (12/18/2026)
+function lec(title, time, place) { return { title: title, time: time, line: '- ' + title + ' ' + time + ' (' + place + ')' }; }
+var chiefs = lec('Chiefs\' Rounds', '7:00 AM', '8th Floor Auditorium');
+var glauc = lec('Glaucoma Rounds', '12:30 PM', '8th floor classroom');
+var filled = [chiefs.line, glauc.line].join('\n');
+var base = C.lectureBase([chiefs, glauc]);
+function flags(r) {
+  return ['missing', 'added', 'changed', 'gone'].map(function (k) {
+    return k + ':' + r[k].map(function (x) { return x.title || (x.item && x.item.title); }).join('+');
+  }).join(' ');
+}
+var NONE = 'missing: added: changed: gone:';
+eq(flags(C.reviewLectures([chiefs, glauc], filled, base)), NONE, 'lectures: as filled in — nothing flagged');
+eq(flags(C.reviewLectures([chiefs, glauc], filled + '\nWet lab 4 PM', base)), NONE, 'lectures: a line typed by hand is left alone');
+
+var moved = lec('Glaucoma Rounds', '1:00 PM', '8th floor classroom');
+var r1 = C.reviewLectures([chiefs, moved], filled, base);
+eq(flags(r1), 'missing: added: changed:Glaucoma Rounds gone:', 'lectures: a time changed on the calendar is flagged');
+eq(r1.changed[0].was, glauc.line, 'lectures: … with the line it replaces');
+
+var edited = filled.replace('(8th floor classroom)', '(8th floor classroom) — bring loupes');
+eq(flags(C.reviewLectures([chiefs, glauc], edited, base)), NONE, 'lectures: an edit by hand stays while the calendar keeps the lecture the same');
+eq(flags(C.reviewLectures([chiefs, moved], edited, base)), 'missing: added: changed:Glaucoma Rounds gone:',
+  'lectures: … and is flagged once the calendar changes it');
+
+var r2 = C.reviewLectures([glauc], filled, base);
+eq(flags(r2), 'missing: added: changed: gone:Chiefs\' Rounds', 'lectures: one taken off the calendar (cancelled) is flagged');
+eq(flags(C.reviewLectures([glauc], glauc.line, base)), NONE, 'lectures: … unless it is already out of the text');
+
+var grand = lec('Grand Rounds', '7:00 AM', '8th Floor Auditorium');
+eq(flags(C.reviewLectures([chiefs, glauc, grand], filled, base)), 'missing:Grand Rounds added:Grand Rounds changed: gone:',
+  'lectures: one new on the calendar is flagged');
+eq(flags(C.reviewLectures([chiefs, glauc], glauc.line, base)), 'missing:Chiefs\' Rounds added: changed: gone:',
+  'lectures: one removed by hand is still missing, but not new');
+
+// a day saved before the calendar's lines were kept (base null)
+eq(flags(C.reviewLectures([chiefs, moved], filled, null)), 'missing: added: changed:Glaucoma Rounds gone:',
+  'lectures, no base: a calendar line that differs is flagged');
+eq(flags(C.reviewLectures([chiefs, glauc], filled, null)), NONE, 'lectures, no base: matching lines are fine');
+
+// two lectures with one title — the right line is matched
+var rl1 = lec('Resident Lecture', '7:30 AM', 'Zoom');
+var rl2 = lec('Resident Lecture', '12:00 PM', 'Zoom');
+var rl2b = lec('Resident Lecture', '12:30 PM', 'Zoom');
+var r3 = C.reviewLectures([rl1, rl2b], rl1.line + '\n' + rl2.line, C.lectureBase([rl1, rl2]));
+eq(r3.changed.length + ':' + (r3.changed[0] && r3.changed[0].was), '1:' + rl2.line, 'lectures: same title twice — the changed one is matched');
+
+// Update the list: changed replaced in place, gone dropped, missing added, the rest kept
+var r4 = C.reviewLectures([moved, grand], filled + '\nWet lab 4 PM', base);
+eq(C.applyLectureReview(filled + '\nWet lab 4 PM', r4), [moved.line, 'Wet lab 4 PM', grand.line].join('\n'),
+  'lectures: Update the list applies every flagged change and keeps typed lines');
+eq(C.applyLectureReview('', { missing: [chiefs] }), chiefs.line, 'lectures: Add it into an empty field');
+
 if (failures) { console.error(failures + ' failure(s) of ' + checks); process.exit(1); }
 console.log('test-calendar: ' + checks + ' checks, 0 failure(s)');

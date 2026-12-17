@@ -213,6 +213,7 @@
       date: dateISO,
       lectures: '',
       lecturesCleared: false, // user emptied Lectures — the calendar never refills it
+      lecturesCal: null,      // the Wills Didactics lines when Lectures was filled or last reviewed ([{ title, line }])
       calSeen: {},            // vacation-calendar entries already applied (event id -> true)
       nightFloat: '',
       nfCleared: false, // user explicitly blanked Night Float — never re-prefill
@@ -288,6 +289,10 @@
     var out = defaultState(dateISO);
     if (typeof st.lectures === 'string') out.lectures = st.lectures;
     out.lecturesCleared = !!st.lecturesCleared;
+    if (Array.isArray(st.lecturesCal)) {
+      out.lecturesCal = st.lecturesCal.filter(function (b) { return b && b.title; })
+        .map(function (b) { return { title: String(b.title), line: String(b.line || '') }; });
+    }
     if (st.calSeen && typeof st.calSeen === 'object') {
       Object.keys(st.calSeen).forEach(function (k) { if (st.calSeen[k]) out.calSeen[k] = true; });
     }
@@ -1216,7 +1221,7 @@
       updateLecturesHint();
     });
     var lecField = labeledField('Lectures / Events', lectures);
-    lecField.appendChild(el('span', { class: 'field-hint lec-hint', id: 'lecHint' }));
+    lecField.appendChild(el('div', { class: 'field-hint lec-hint', id: 'lecHint' }));
     host.appendChild(lecField);
     updateLecturesHint();
 
@@ -2867,7 +2872,61 @@
     renderOutTab();
   }
 
-  function absenceCard(a, idx) {
+  // Out today row `a` was added from the vacation calendar: has the entry
+  // been edited or deleted there since? One tap to follow it, or keep the row.
+  function calChangeFlag(a, rv) {
+    var st = App.state;
+    if (!rv) return null;
+    var ch = rv.changed.filter(function (c) { return c.abs === a; })[0];
+    if (ch) {
+      return el('div', { class: 'warn-line bad cal-flag' }, [
+        el('b', { text: '⚠ Changed on the Wills Vacation calendar — it now says: ' }),
+        el('span', { class: 'abs-cal-text', text: ch.now.title }),
+        el('span', { class: 'cal-flag-actions' }, [
+          el('button', {
+            type: 'button', class: 'btn btn-small btn-primary', text: 'Update to match',
+            onclick: function () {
+              var na = calAbsence(ch.now);
+              if (!na) return;
+              ['am', 'pm', 'reason', 'coverAM', 'coverPM', 'cal'].forEach(function (k) { a[k] = na[k]; });
+              st.calSeen[ch.now.id] = true;
+              outChanged();
+            }
+          }),
+          el('button', {
+            type: 'button', class: 'btn btn-small', text: 'Keep as is',
+            onclick: function () {
+              a.cal = { id: ch.now.id, title: ch.now.title, unclear: (ch.now.unclear || []).slice() };
+              st.calSeen[ch.now.id] = true;
+              outChanged();
+            }
+          })
+        ])
+      ]);
+    }
+    if (rv.gone.indexOf(a) !== -1) {
+      return el('div', { class: 'warn-line bad cal-flag' }, [
+        el('b', { text: '⚠ No longer on the Wills Vacation calendar.' }),
+        el('span', { class: 'cal-flag-actions' }, [
+          el('button', {
+            type: 'button', class: 'btn btn-small btn-primary', text: 'Remove from Out today',
+            onclick: function () {
+              var i = st.absences.indexOf(a);
+              if (i !== -1) st.absences.splice(i, 1);
+              outChanged();
+            }
+          }),
+          el('button', {
+            type: 'button', class: 'btn btn-small', text: 'Keep',
+            onclick: function () { delete a.cal; outChanged(); } // now theirs, as if typed by hand
+          })
+        ])
+      ]);
+    }
+    return null;
+  }
+
+  function absenceCard(a, idx, rv) {
     var st = App.state;
     var card = el('div', { class: 'abs-card' });
     var others = st.absences.filter(function (x) { return x !== a; }).map(function (x) { return x.name; });
@@ -2905,6 +2964,8 @@
           card.appendChild(el('div', { class: 'warn-line', text: 'The calendar entry is unclear — ' + u + '. Pick the cover below.' }));
         }
       });
+      var calFlag = calChangeFlag(a, rv);
+      if (calFlag) card.appendChild(calFlag);
     }
 
     if (!a.name) {
@@ -3015,7 +3076,8 @@
         ]));
       }
     } else {
-      st.absences.forEach(function (a, i) { card.appendChild(absenceCard(a, i)); });
+      var rvOut = calReview(); // what the vacation calendar now says differently
+      st.absences.forEach(function (a, i) { card.appendChild(absenceCard(a, i, rvOut)); });
       card.appendChild(el('div', { class: 'abs-foot' }, [
         el('button', { type: 'button', class: 'btn btn-small', text: '+ Add another', onclick: addAbsence }),
         el('span', { class: 'field-hint', text: (n - named.length) + ' strong' })
@@ -3925,8 +3987,10 @@
     if (!st) return;
     var named = (st.absences || []).filter(function (a) { return trim(a.name); }).length;
     var absNeeds = b ? b.needs.filter(function (n) { return n.type === 'absence' && !n.auto; }).length : 0;
-    if (named) setBadge('badge-out', String(named), absNeeds ? 'warn' : '');
+    var rv = calReview(); // changed on the Wills calendars since the day was filled in
+    if (named) setBadge('badge-out', String(named), absNeeds || (rv && rv.outCount) ? 'warn' : '');
     else setBadge('badge-out', st.outConfirmed ? '✓' : '', 'ok');
+    setBadge('badge-roster', rv && rv.lecCount ? String(rv.lecCount) : '', 'warn');
     var needRes = (st.cases || []).filter(caseOpen).length;
     setBadge('badge-surgery', needRes ? String(needRes) : '', 'warn');
     var clinicGaps = b ? b.needs.filter(function (n) { return n.type === 'clinic'; }).length : 0;
@@ -3982,13 +4046,37 @@
     var noRes = (st.cases || []).filter(caseOpen).length;
     // cases are counted above; the rest of what is open (absences, clinic gaps)
     var gaps = b ? b.needs.filter(function (n) { return n.type !== 'case'; }).length : 0;
-    if (!noRes && !gaps) {
+    // the Wills calendars: changed since the day was filled in, or not read
+    var linked = !!calLink();
+    var rv = linked ? calReview() : null;
+    var calN = rv ? rv.outCount + rv.lecCount : 0;
+    var calBad = linked && !cal.busy && (cal.error || !rv);
+    var calNote = rv && !cal.error ? ' · Wills calendars read ' + readWhen(rv.cd.fetchedAt) : '';
+    if (!noRes && !gaps && !calN && !calBad) {
       host.className = 'send-check ok';
-      host.appendChild(document.createTextNode('✓ Nothing open — every service case has a resident and every gap has a decision'));
+      host.appendChild(document.createTextNode('✓ Nothing open — every service case has a resident and every gap has a decision' + calNote));
       return;
     }
     host.className = 'send-check warn';
     host.appendChild(document.createTextNode('⚠ Still open: '));
+    var sep = false;
+    if (calN) {
+      host.appendChild(el('button', {
+        type: 'button', class: 'btn-link', text: calN + (calN === 1 ? ' change' : ' changes') + ' on the Wills calendars to check',
+        onclick: function () { setTab(rv.outCount ? 'out' : 'roster'); window.scrollTo(0, 0); }
+      }));
+      sep = true;
+    }
+    if (calBad) {
+      if (sep) host.appendChild(document.createTextNode(' · '));
+      host.appendChild(document.createTextNode('the Wills calendars could not be read' + (cal.error ? ' (' + cal.error + ') ' : ' ')));
+      host.appendChild(el('button', {
+        type: 'button', class: 'btn-link', text: 'Read again',
+        onclick: function () { syncCalendar(st.date, { force: true }); }
+      }));
+      sep = true;
+    }
+    if (sep && (noRes || gaps)) host.appendChild(document.createTextNode(' · '));
     if (noRes) {
       host.appendChild(el('button', {
         type: 'button', class: 'btn-link', text: noRes + (noRes === 1 ? ' case' : ' cases') + ' without a resident',
@@ -5448,12 +5536,18 @@
 
   var CAL_LINK_KEY = 'surgsched:v1:calendarLink';
   var CAL_CACHE_KEY = 'surgsched:v1:calendarCache';
-  var CAL_FRESH_MS = 30 * 60 * 1000;   // read again after half an hour
+  // The day being built must match the calendars (chief, 12/17/2026: "as
+  // long as it is up to date when the person is making the schedule for a
+  // day"): picking a date, opening a step or coming back to the app reads
+  // them again — unless they were read in the last minute — and so does
+  // every ten minutes with a day open.
+  var CAL_FRESH_MS = 60 * 1000;
+  var CAL_OPEN_MS = 10 * 60 * 1000;
   var CAL_BEFORE = 7;                   // days read before the date in view
   var CAL_AFTER = 56;                   // … and after it
   var CAL_LINK_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
   var HOSTED_URL = 'https://mak-djulbegovic.github.io/surgery_schedule/';
-  var cal = { busy: null, error: '', data: null, pendingLink: '' };
+  var cal = { busy: null, busyFrom: '', busyTo: '', error: '', data: null, pendingLink: '' };
 
   function calLink() {
     var v = trim(lsGet(CAL_LINK_KEY));
@@ -5490,6 +5584,12 @@
     return (h % 12 === 0 ? 12 : h % 12) + ':' + ('0' + d.getMinutes()).slice(-2) + ' ' + (h < 12 ? 'AM' : 'PM');
   }
 
+  // '7:09 AM' today, '12/16 9:18 PM' before — so an old read shows its age.
+  function readWhen(ms) {
+    var d = new Date(ms);
+    return (isoOf(d) === isoOf(new Date()) ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + clockOfStamp(ms);
+  }
+
   function fetchCalendar(link, from, to) {
     if (!window.fetch) return Promise.reject(new Error('this browser cannot read the calendar link'));
     return window.fetch(link + '?from=' + from + '&to=' + to, { credentials: 'omit', cache: 'no-store' }).then(function (r) {
@@ -5508,17 +5608,25 @@
   }
 
   // Read the calendars around dateISO — unless this device read them in the
-  // last half hour — then fill the open day. -> Promise(cache | null)
+  // last opts.maxAge ms (a minute by default) — then fill the open day and
+  // flag what changed on it. -> Promise(cache | null)
   function syncCalendar(dateISO, opts) {
     opts = opts || {};
     var link = calLink();
     if (!link || !dateISO) return Promise.resolve(null);
     var c = calCache();
-    if (!opts.force && calCovers(c, dateISO) && Date.now() - c.fetchedAt < CAL_FRESH_MS) return Promise.resolve(c);
-    if (cal.busy) return cal.busy;
+    var maxAge = opts.maxAge != null ? opts.maxAge : CAL_FRESH_MS;
+    if (!opts.force && calCovers(c, dateISO) && Date.now() - c.fetchedAt < maxAge) return Promise.resolve(c);
+    if (cal.busy) {
+      // a read already on its way covers this date — or read again after it
+      if (cal.busyFrom <= dateISO && dateISO <= cal.busyTo) return cal.busy;
+      return cal.busy.then(function () { return syncCalendar(dateISO, opts); });
+    }
     var from = addDaysISO(dateISO, -CAL_BEFORE);
     var to = addDaysISO(dateISO, CAL_AFTER);
     cal.error = '';
+    cal.busyFrom = from;
+    cal.busyTo = to;
     cal.busy = fetchCalendar(link, from, to).then(function (j) {
       var got = {
         link: link, fetchedAt: Date.now(), from: j.from || from, to: j.to || to,
@@ -5526,10 +5634,11 @@
         vacation: Array.isArray(j.vacation) ? j.vacation : [],
         errors: Array.isArray(j.errors) ? j.errors.map(String) : []
       };
+      var flagsBefore = calReviewKey();
       cal.data = got;
       cal.busy = null;
       lsSet(CAL_CACHE_KEY, JSON.stringify(got));
-      onCalendarData();
+      onCalendarData(flagsBefore);
       return got;
     }, function (err) {
       cal.busy = null;
@@ -5564,16 +5673,28 @@
 
   // Fill the open day: an empty Lectures field, and everyone on the vacation
   // calendar who is not on Out today yet. Each entry is applied once
-  // (calSeen), so one the chief removes stays removed. -> people added
+  // (calSeen), so one the chief removes stays removed; one edited or deleted
+  // on the calendar afterwards is flagged (calReview). -> { added, changed }
   function applyCalendarToDay() {
     var st = App.state;
-    if (!st || !App.roster) return 0;
+    if (!st || !App.roster) return { added: 0, changed: false };
     var cd = calendarFor(st.date);
-    if (!cd) return 0;
+    if (!cd) return { added: 0, changed: false };
+    var CF = window.CalendarFeed;
     var changed = false;
     var added = 0;
     var text = cd.lectures.map(function (x) { return x.line; }).join('\n');
-    if (text && !trim(st.lectures) && !st.lecturesCleared) { st.lectures = text; changed = true; }
+    if (text && !trim(st.lectures) && !st.lecturesCleared) {
+      st.lectures = text;
+      st.lecturesCal = CF.lectureBase(cd.lectures);
+      changed = true;
+    } else if (!st.lecturesCal && trim(st.lectures)) {
+      // filled before the calendar's lines were kept: the lines still in the
+      // text exactly as the calendar has them are the calendar's
+      var typed = st.lectures.split('\n').map(trim);
+      st.lecturesCal = CF.lectureBase(cd.lectures.filter(function (x) { return typed.indexOf(x.line) !== -1; }));
+      changed = true;
+    }
     cd.absences.forEach(function (a) {
       if (!a.id || st.calSeen[a.id]) return;
       st.calSeen[a.id] = true;
@@ -5584,22 +5705,74 @@
     });
     if (added) st.outConfirmed = false;
     if (changed) touch();
-    return added;
+    return { added: added, changed: changed };
   }
 
-  function onCalendarData() {
+  // What the calendars now say differently about the open day — null when
+  // they aren't read that far. outCount: Out today rows edited or deleted on
+  // the vacation calendar; lecCount: lectures changed, cancelled or new.
+  function calReview() {
+    var st = App.state;
+    var CF = window.CalendarFeed;
+    var cd = st && calendarFor(st.date);
+    if (!cd || !CF.reviewAbsences) return null;
+    var abs = CF.reviewAbsences(st.absences, cd.absences);
+    var lec = CF.reviewLectures(cd.lectures, st.lectures, st.lecturesCal);
+    return {
+      cd: cd, changed: abs.changed, gone: abs.gone, lec: lec,
+      outCount: abs.changed.length + abs.gone.length,
+      lecCount: lec.changed.length + lec.gone.length + lec.added.length
+    };
+  }
+
+  // A fingerprint of the open day's flags — to tell when a read changed them.
+  function calReviewKey() {
+    var rv = calReview();
+    if (!rv || !(rv.outCount + rv.lecCount)) return '';
+    return JSON.stringify([
+      rv.changed.map(function (c) { return c.abs.name + '=' + c.now.title; }),
+      rv.gone.map(function (a) { return a.name; }),
+      rv.lec.changed.map(function (c) { return c.item.line; }),
+      rv.lec.gone.map(function (g) { return g.title; }),
+      rv.lec.added.map(function (x) { return x.line; })
+    ]);
+  }
+
+  // Re-render after a read without pulling a text box out from under
+  // someone typing: wait until they leave it.
+  function whenNotTyping(fn) {
+    var a = document.activeElement;
+    var typing = a && (a.tagName === 'TEXTAREA' ||
+      (a.tagName === 'INPUT' && /^(text|search|number|tel|email|url|time)?$/i.test(a.getAttribute('type') || '')));
+    if (!typing) { fn(); return; }
+    a.addEventListener('blur', function () { setTimeout(function () { whenNotTyping(fn); }, 0); }, { once: true });
+  }
+
+  function onCalendarData(flagsBefore) {
     if (!App.state || document.body.classList.contains('home-active')) { renderCalendarAreas(); return; }
-    var added = applyCalendarToDay();
-    refreshEverything();
-    if (App.activeTab === 'setup') renderSetup();
-    if (added) toast(added + ' from the Wills Vacation calendar added to Out today');
+    var res = applyCalendarToDay();
+    var flagsNow = calReviewKey();
+    var flagsChanged = flagsNow !== (flagsBefore || '');
+    whenNotTyping(function () {
+      // the day itself changed — every tab follows; otherwise only the
+      // calendar notes (read time, summary) do
+      if (res.changed || flagsChanged) refreshEverything();
+      else { renderCalendarAreas(); renderBadges(); }
+      if (App.activeTab === 'setup') renderSetup();
+    });
+    if (res.added) toast(res.added + ' from the Wills Vacation calendar added to Out today');
+    else if (flagsChanged && flagsNow) toast('The Wills calendars changed for this day — the changes are flagged to check');
   }
 
   function renderCalendarAreas() {
     if (document.body.classList.contains('home-active')) { renderHomeCalConnect(); return; }
-    if (App.activeTab === 'out') renderOutTab();
-    else if (App.activeTab === 'setup') renderSetup();
+    if (App.activeTab === 'out') {
+      var old = $('calOutCard');
+      if (old && old.parentNode) old.parentNode.replaceChild(calendarOutCard(), old);
+      else renderOutTab();
+    } else if (App.activeTab === 'setup') renderSetup();
     else if (App.activeTab === 'roster') updateLecturesHint();
+    else if (App.activeTab === 'preview') renderSendCheck();
   }
 
   function connectCalendar(link) {
@@ -5656,7 +5829,7 @@
   // Out today: where the vacation calendar's entries for this day went.
   function calendarOutCard() {
     var st = App.state;
-    var card = el('div', { class: 'card cal-card' });
+    var card = el('div', { class: 'card cal-card', id: 'calOutCard' });
     var head = el('div', { class: 'cal-head' });
     card.appendChild(head);
     if (!calLink()) {
@@ -5665,17 +5838,20 @@
       head.appendChild(el('button', { type: 'button', class: 'btn btn-small', text: 'Set it up', onclick: function () { setTab('setup'); } }));
       return card;
     }
-    var cd = calendarFor(st.date);
+    var rv = calReview();
+    var cd = rv && rv.cd;
     var summary = cal.busy ? 'reading…' : '';
     if (cd && !cal.busy) {
       var nOnDay = cd.absences.length + cd.unread.length;
       var listed = cd.absences.filter(function (a) { return st.absences.some(function (x) { return trim(x.name) === a.name; }); }).length;
-      summary = !nOnDay ? 'nobody for this day' : listed === cd.absences.length && !cd.unread.length
+      summary = !nOnDay ? 'nobody for this day' : listed === cd.absences.length && !cd.unread.length && !rv.outCount
         ? nOnDay + ' for this day — all on Out today' : nOnDay + ' for this day';
-      summary += ' · read ' + clockOfStamp(cd.fetchedAt);
+      if (rv.changed.length) summary += ' · ' + rv.changed.length + ' changed on the calendar';
+      if (rv.gone.length) summary += ' · ' + rv.gone.length + ' no longer on it';
+      summary += ' · read ' + readWhen(cd.fetchedAt);
     }
     head.appendChild(el('span', { class: 'cal-title', text: 'Wills Vacation calendar' }));
-    head.appendChild(el('span', { class: 'field-hint cal-note', text: summary }));
+    head.appendChild(el('span', { class: 'field-hint cal-note' + (rv && rv.outCount && !cal.busy ? ' warn' : ''), text: summary }));
     head.appendChild(el('button', {
       type: 'button', class: 'btn btn-small', text: cal.busy ? 'Reading…' : '↻ Read again', disabled: cal.busy ? 'disabled' : null,
       onclick: function () { syncCalendar(st.date, { force: true }); }
@@ -5717,26 +5893,62 @@
       n.appendChild(document.createTextNode('Connect the Wills calendars (Setup) and this fills itself in from Wills Didactics.'));
       return;
     }
-    var cd = calendarFor(st.date);
+    var rv = calReview();
+    var cd = rv && rv.cd;
     if (!cd) {
       n.textContent = cal.busy ? 'Reading the Wills Didactics calendar…' : cal.error ? 'Could not read the Wills calendars — ' + cal.error : '';
       return;
     }
-    if (!cd.lectures.length) { n.textContent = 'Nothing on the Wills Didactics calendar for this day.'; return; }
-    var miss = window.CalendarFeed.missingLectures(cd.lectures, st.lectures);
-    if (!miss.length) { n.textContent = 'From the Wills Didactics calendar — edit freely.'; return; }
+    var CF = window.CalendarFeed;
+    var lec = rv.lec;
+    var asOf = ' (read ' + readWhen(cd.fetchedAt) + ')';
+    if (cal.error) asOf = ' — the last read failed: ' + cal.error;
+    if (!lec.missing.length && !lec.changed.length && !lec.gone.length) {
+      n.textContent = (cd.lectures.length ? 'From the Wills Didactics calendar — edit freely.' : 'Nothing on the Wills Didactics calendar for this day.') + asOf;
+      return;
+    }
     n.classList.add('warn');
-    n.appendChild(document.createTextNode('On the Wills Didactics calendar but not here: ' +
-      miss.map(function (x) { return x.title + (x.time ? ' ' + x.time : ''); }).join(' · ') + ' '));
-    n.appendChild(el('button', {
-      type: 'button', class: 'btn-link', text: miss.length === 1 ? 'Add it' : 'Add them',
-      onclick: function () {
-        st.lectures = (trim(st.lectures) ? trim(st.lectures) + '\n' : '') + miss.map(function (x) { return x.line; }).join('\n');
-        st.lecturesCleared = false;
-        touch();
-        renderManualInputs();
-      }
-    }));
+    function line(label, items) {
+      n.appendChild(el('div', { class: 'lec-flag' }, [el('b', { text: label + ' ' }), items.join(' · ')]));
+    }
+    function short(x) { return x.title + (x.time ? ' ' + x.time : ''); }
+    if (lec.changed.length) {
+      line('Changed on the Wills Didactics calendar:', lec.changed.map(function (c) { return c.item.line.replace(/^-\s*/, ''); }));
+    }
+    if (lec.gone.length) line('No longer on the calendar:', lec.gone.map(function (g) { return g.title; }));
+    if (lec.missing.length) line('On the Wills Didactics calendar but not here:', lec.missing.map(short));
+    function reviewed() { st.lecturesCal = CF.lectureBase(cd.lectures); }
+    var acts = el('div', { class: 'lec-flag-actions' });
+    if (lec.changed.length || lec.gone.length) {
+      acts.appendChild(el('button', {
+        type: 'button', class: 'btn btn-small btn-primary', text: 'Update the list',
+        onclick: function () {
+          st.lectures = CF.applyLectureReview(st.lectures, lec);
+          st.lecturesCleared = !trim(st.lectures);
+          reviewed();
+          touch();
+          renderManualInputs();
+          renderBadges();
+        }
+      }));
+      acts.appendChild(el('button', {
+        type: 'button', class: 'btn btn-small', text: 'Keep as is',
+        onclick: function () { reviewed(); touch(); updateLecturesHint(); renderBadges(); }
+      }));
+    } else {
+      acts.appendChild(el('button', {
+        type: 'button', class: 'btn btn-small', text: lec.missing.length === 1 ? 'Add it' : 'Add them',
+        onclick: function () {
+          st.lectures = CF.applyLectureReview(st.lectures, { missing: lec.missing });
+          st.lecturesCleared = false;
+          reviewed();
+          touch();
+          renderManualInputs();
+          renderBadges();
+        }
+      }));
+    }
+    n.appendChild(acts);
   }
 
   // Setup: connect this device (or read the steps to set the link up once).
@@ -6715,6 +6927,10 @@
     // changed (an absence, a case, a clinic edit) shows up in the next —
     // the daytime add-on call included.
     if (WORKFLOW_TABS.indexOf(tab) !== -1) { computeBoard(); prefillAddOns(); computeSuggestions(); }
+    // each step is checked against the calendars as they are now
+    if (WORKFLOW_TABS.indexOf(tab) !== -1 && App.state && !document.body.classList.contains('home-active')) {
+      syncCalendar(App.state.date, { quiet: true });
+    }
     if (tab === 'out') renderOutTab();
     if (tab === 'roster') renderRosterTab();
     if (tab === 'surgery') renderSurgeryTab();
@@ -6906,8 +7122,16 @@
     window.addEventListener('beforeunload', saveNow);
     window.addEventListener('pagehide', saveNow);
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'hidden') saveNow();
+      if (document.visibilityState === 'hidden') { saveNow(); return; }
+      // back to the app (another tab, the phone woken): the calendars may
+      // have changed meanwhile
+      if (App.state && !document.body.classList.contains('home-active')) syncCalendar(App.state.date, { quiet: true });
     });
+    // and while a day stays open on screen, every ten minutes
+    setInterval(function () {
+      if (document.visibilityState !== 'visible' || !App.state || document.body.classList.contains('home-active')) return;
+      syncCalendar(App.state.date, { quiet: true, maxAge: CAL_OPEN_MS });
+    }, 60000);
     window.addEventListener('storage', onStorage);
 
     // First render. A stored override that passed validation can still crash
