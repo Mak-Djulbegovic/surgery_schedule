@@ -212,6 +212,8 @@
     return {
       date: dateISO,
       lectures: '',
+      lecturesCleared: false, // user emptied Lectures — the calendar never refills it
+      calSeen: {},            // vacation-calendar entries already applied (event id -> true)
       nightFloat: '',
       nfCleared: false, // user explicitly blanked Night Float — never re-prefill
       // Who is out (Out today tab): [{ id, name, am, pm, reason, coverAM,
@@ -262,7 +264,7 @@
   function normAbsence(a) {
     if (!a || typeof a !== 'object' || !trim(a.name)) return null;
     var reason = REASONS.some(function (r) { return r.key === a.reason; }) ? a.reason : 'vacation';
-    return {
+    var out = {
       id: String(a.id || ('a' + Date.now().toString(36) + (absSeq++))),
       name: trim(a.name),
       am: a.am !== false,
@@ -271,12 +273,24 @@
       coverAM: trim(a.coverAM),
       coverPM: trim(a.coverPM)
     };
+    // added from the Wills Vacation calendar: the entry, as written there
+    if (a.cal && a.cal.id) {
+      out.cal = {
+        id: String(a.cal.id), title: String(a.cal.title || ''),
+        unclear: Array.isArray(a.cal.unclear) ? a.cal.unclear.map(String) : []
+      };
+    }
+    return out;
   }
 
   function normalizeState(raw, dateISO) {
     var st = (raw && typeof raw === 'object') ? raw : {};
     var out = defaultState(dateISO);
     if (typeof st.lectures === 'string') out.lectures = st.lectures;
+    out.lecturesCleared = !!st.lecturesCleared;
+    if (st.calSeen && typeof st.calSeen === 'object') {
+      Object.keys(st.calSeen).forEach(function (k) { if (st.calSeen[k]) out.calSeen[k] = true; });
+    }
     if (typeof st.nightFloat === 'string') out.nightFloat = st.nightFloat;
     out.nfCleared = !!st.nfCleared;
     if (typeof st.vacation === 'string') out.vacation = st.vacation;
@@ -1195,8 +1209,16 @@
 
     var lectures = el('textarea', { rows: '3', placeholder: 'Grand rounds, wet lab, journal club…' });
     lectures.value = st.lectures;
-    lectures.addEventListener('input', function () { st.lectures = lectures.value; touch(); });
-    host.appendChild(labeledField('Lectures / Events', lectures));
+    lectures.addEventListener('input', function () {
+      st.lectures = lectures.value;
+      st.lecturesCleared = !trim(lectures.value); // emptied on purpose — don't refill it
+      touch();
+      updateLecturesHint();
+    });
+    var lecField = labeledField('Lectures / Events', lectures);
+    lecField.appendChild(el('span', { class: 'field-hint lec-hint', id: 'lecHint' }));
+    host.appendChild(lecField);
+    updateLecturesHint();
 
     var nf = el('input', { type: 'text', placeholder: 'resident name', value: st.nightFloat });
     nf.addEventListener('input', function () {
@@ -2851,7 +2873,7 @@
     var others = st.absences.filter(function (x) { return x !== a; }).map(function (x) { return x.name; });
 
     var top = el('div', { class: 'abs-top' });
-    top.appendChild(yearSelect(a.name, function (v) { a.name = v; outChanged(); }, 'who is out…', others));
+    top.appendChild(yearSelect(a.name, function (v) { if (v !== a.name) delete a.cal; a.name = v; outChanged(); }, 'who is out…', others));
     var which = a.am && a.pm ? 'day' : (a.am ? 'am' : 'pm');
     top.appendChild(segmented([['day', 'All day'], ['am', 'AM'], ['pm', 'PM']], which, function (v) {
       a.am = v !== 'pm';
@@ -2870,6 +2892,20 @@
       onclick: function () { st.absences.splice(idx, 1); outChanged(); }
     }));
     card.appendChild(top);
+
+    if (a.cal && a.cal.title) {
+      card.appendChild(el('div', { class: 'abs-cal' }, [
+        el('span', { class: 'abs-cal-tag', text: 'Vacation calendar' }),
+        el('span', { class: 'abs-cal-text', text: a.cal.title })
+      ]));
+      // a cover the entry didn't say plainly — until someone is picked
+      (a.cal.unclear || []).forEach(function (u) {
+        var s = /^PM/.test(u) ? 'pm' : 'am';
+        if (a[s] && !trim(s === 'am' ? a.coverAM : a.coverPM)) {
+          card.appendChild(el('div', { class: 'warn-line', text: 'The calendar entry is unclear — ' + u + '. Pick the cover below.' }));
+        }
+      });
+    }
 
     if (!a.name) {
       card.appendChild(el('p', { class: 'field-hint', text: 'Pick the resident — their assignments and a coverage picker appear here.' }));
@@ -2944,11 +2980,13 @@
     var r = App.roster || {};
     var n = strengthCount();
 
-    if (dayIsBlank()) host.appendChild(importCallout('Running a day someone else built?'));
+    if (dayIsBlank() && !calLink()) host.appendChild(importCallout('Running a day someone else built?'));
+    if ((r.residents || []).length) host.appendChild(calendarOutCard());
     var card = el('div', { class: 'card' });
     card.appendChild(el('h2', {}, [
       'Who’s out ',
-      el('span', { class: 'h-note', text: 'Vacation, sick, conferences — check the Google Calendar first' })
+      el('span', { class: 'h-note', text: calLink() ? 'Filled in from the Wills Vacation calendar — check it, and add sick calls and conferences'
+        : 'Vacation, sick, conferences — check the Google Calendar first' })
     ]));
     if (!(r.residents || []).length) {
       card.appendChild(el('p', { class: 'empty-note', text: 'No block schedule for this date — pick a weekday inside the academic year.' }));
@@ -4393,8 +4431,8 @@
   }
 
   var FLOW_STEPS = [
-    { title: 'Out today', you: 'Who is out — all day, AM or PM — and who covers each session, or NC.', app: 'The coverer does the absent resident’s job that session: duty and place in every chain. Night Float is automatic.' },
-    { title: 'Roster', you: 'Check Night Float, add lectures.', app: 'Surg 1–5, WER, consults and clinics from the block schedule — with whoever covers anyone out.' },
+    { title: 'Out today', you: 'Check who is out — all day, AM or PM — and who covers each session, or NC; add sick calls.', app: 'Fills in from the Wills Vacation calendar once connected. The coverer does the absent resident’s job that session: duty and place in every chain. Night Float is automatic.' },
+    { title: 'Roster', you: 'Check Night Float and the lectures.', app: 'Surg 1–5, WER, consults and clinics from the block schedule — with whoever covers anyone out. Lectures from the Wills Didactics calendar once connected.' },
     { title: 'Surgery', you: 'Add the cases from the EMRs by hand: Wills · Stadium / Cherry Hill · JHN · Privates (the CPEC sheet is in the Library).', app: 'Suggests a resident per case, in the how-to’s order, skipping anyone out or busy; names the clinic backup from the flow chart when a case pulls someone from clinic — or a morning list could run into their afternoon clinic.' },
     { title: 'Clinics', you: 'Patient counts from the EMRs.', app: 'Shows who is out or pulled into a case, and who covers; anything left short is listed first.' },
     { title: 'Coverage', you: 'On the day: check in with whoever is operating and check their lists off; plan a globe or add-ons.', app: 'What is still open, then the day at a glance — AM and PM: who is operating, who goes from a morning OR to an afternoon clinic, who is free, who is out — and who takes each add-on.' },
@@ -4711,8 +4749,8 @@
     // 1. The flow — the six numbered tabs, in the how-to's order
     var flow = refCard('The flow');
     [
-      { tab: 'out', num: '1', title: 'Out today', text: 'Check the Google Calendar first. Press “No one out”, or add who is out (all day / AM / PM) and pick who covers each session — or NC. Anyone out disappears from every dropdown, and whoever covers them takes over their duty and their place in every chain (cover Surg 2 and you are Surg 2 that session).' },
-      { tab: 'roster', num: '2', title: 'Roster', text: 'Everyone’s block assignment, Surg 1–5 (Surg 3 and 4 are all day), WER, consults and clinics fill in automatically. Night Float comes from the call schedule; Day Float covers only the Night Float resident.' },
+      { tab: 'out', num: '1', title: 'Out today', text: 'With the Wills calendars connected (Setup), the vacation calendar’s entries are already here, each with the entry as written — check them. Otherwise check the Google Calendar first. Press “No one out”, or add who is out (all day / AM / PM) and pick who covers each session — or NC. Anyone out disappears from every dropdown, and whoever covers them takes over their duty and their place in every chain (cover Surg 2 and you are Surg 2 that session).' },
+      { tab: 'roster', num: '2', title: 'Roster', text: 'Everyone’s block assignment, Surg 1–5 (Surg 3 and 4 are all day), WER, consults and clinics fill in automatically. Night Float comes from the call schedule; Day Float covers only the Night Float resident. Lectures / Events fill in from the Wills Didactics calendar, and any lecture on it that is missing from the list is flagged.' },
       { tab: 'surgery', num: '3', title: 'Surgery', text: 'Type the case list out of Cerner/NextGen — Wills, Stadium / Cherry Hill, JHN, Privates (the CPEC sheet is in the Library to check against). Each case shows the suggested resident — one click to accept — and, when a case takes someone from clinic, the clinic backup from the flow chart.' },
       { tab: 'clinics', num: '4', title: 'Clinics', text: 'Patient counts from the EMRs. Each clinic shows who is out or pulled into a case and who covers; anything left short is listed at the top.' },
       { tab: 'coverage', num: '5', title: 'Coverage', text: 'Everything still open from every tab, today’s roles, then the day at a glance, AM and PM: who is operating (check each list off when it is done — no times are guessed), who goes from a morning OR to an afternoon clinic, who is free, who is out. Then a globe or add-ons, and the add-on call names.' },
@@ -5398,11 +5436,408 @@
     'opening page. The app checks it before anything changes, so a bad file cannot break it.'
   ].join('\n');
 
+  /* ------------------------------------------------------------------ */
+  /* the Wills calendars — lectures and who's out (chief, 12/17/2026)    */
+  /* ------------------------------------------------------------------ */
+  // The app has no server, so it reads "Wills Didactics" and "Wills
+  // Vacation: Residents" through a small Google Apps Script a chief deploys
+  // once (js/calendar-script.js; Setup → Wills calendars walks through it).
+  // The script's link is kept on each device, never in this public code;
+  // the team gets it as a one-tap link (…#connect=…). js/calendar.js reads
+  // what it returns.
+
+  var CAL_LINK_KEY = 'surgsched:v1:calendarLink';
+  var CAL_CACHE_KEY = 'surgsched:v1:calendarCache';
+  var CAL_FRESH_MS = 30 * 60 * 1000;   // read again after half an hour
+  var CAL_BEFORE = 7;                   // days read before the date in view
+  var CAL_AFTER = 56;                   // … and after it
+  var CAL_LINK_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
+  var HOSTED_URL = 'https://mak-djulbegovic.github.io/surgery_schedule/';
+  var cal = { busy: null, error: '', data: null, pendingLink: '' };
+
+  function calLink() {
+    var v = trim(lsGet(CAL_LINK_KEY));
+    return CAL_LINK_RE.test(v) ? v : '';
+  }
+
+  function calCache() {
+    var link = calLink();
+    if (!link) return null;
+    if (cal.data && cal.data.link === link) return cal.data;
+    var raw = lsGet(CAL_CACHE_KEY);
+    if (!raw) return null;
+    try {
+      var c = JSON.parse(raw);
+      if (c && c.link === link && Array.isArray(c.didactics) && Array.isArray(c.vacation)) {
+        cal.data = c;
+        return c;
+      }
+    } catch (e) { /* unreadable cache — read the calendars again */ }
+    return null;
+  }
+
+  function calCovers(c, dateISO) { return !!(c && dateISO && c.from <= dateISO && dateISO <= c.to); }
+
+  function addDaysISO(dateISO, n) {
+    var d = parseISO(dateISO);
+    d.setDate(d.getDate() + n);
+    return isoOf(d);
+  }
+
+  function clockOfStamp(ms) {
+    var d = new Date(ms);
+    var h = d.getHours();
+    return (h % 12 === 0 ? 12 : h % 12) + ':' + ('0' + d.getMinutes()).slice(-2) + ' ' + (h < 12 ? 'AM' : 'PM');
+  }
+
+  function fetchCalendar(link, from, to) {
+    if (!window.fetch) return Promise.reject(new Error('this browser cannot read the calendar link'));
+    return window.fetch(link + '?from=' + from + '&to=' + to, { credentials: 'omit', cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('the calendar link answered ' + r.status);
+      return r.text();
+    }, function () {
+      throw new Error('could not reach the calendar link — check the connection, and that the script is deployed for “Anyone”');
+    }).then(function (txt) {
+      var j = null;
+      try { j = JSON.parse(txt); } catch (e) { /* not JSON — a sign-in page, usually */ }
+      if (!j || j.app !== 'surg-schedule-calendar') {
+        throw new Error('that link did not return the calendars — use the script’s Web app URL, deployed for “Anyone”');
+      }
+      return j;
+    });
+  }
+
+  // Read the calendars around dateISO — unless this device read them in the
+  // last half hour — then fill the open day. -> Promise(cache | null)
+  function syncCalendar(dateISO, opts) {
+    opts = opts || {};
+    var link = calLink();
+    if (!link || !dateISO) return Promise.resolve(null);
+    var c = calCache();
+    if (!opts.force && calCovers(c, dateISO) && Date.now() - c.fetchedAt < CAL_FRESH_MS) return Promise.resolve(c);
+    if (cal.busy) return cal.busy;
+    var from = addDaysISO(dateISO, -CAL_BEFORE);
+    var to = addDaysISO(dateISO, CAL_AFTER);
+    cal.error = '';
+    cal.busy = fetchCalendar(link, from, to).then(function (j) {
+      var got = {
+        link: link, fetchedAt: Date.now(), from: j.from || from, to: j.to || to,
+        didactics: Array.isArray(j.didactics) ? j.didactics : [],
+        vacation: Array.isArray(j.vacation) ? j.vacation : [],
+        errors: Array.isArray(j.errors) ? j.errors.map(String) : []
+      };
+      cal.data = got;
+      cal.busy = null;
+      lsSet(CAL_CACHE_KEY, JSON.stringify(got));
+      onCalendarData();
+      return got;
+    }, function (err) {
+      cal.busy = null;
+      cal.error = (err && err.message) || String(err);
+      if (!opts.quiet) toast('Could not read the Wills calendars — ' + cal.error, false);
+      renderCalendarAreas();
+      return null;
+    });
+    renderCalendarAreas();
+    return cal.busy;
+  }
+
+  // What the calendars say about dateISO — null until this device has read
+  // that far.
+  function calendarFor(dateISO) {
+    var c = calCache();
+    if (!c || !calCovers(c, dateISO) || !window.CalendarFeed) return null;
+    var names = ((App.roster && App.roster.residents) || []).map(function (r) { return r.name; });
+    var vac = window.CalendarFeed.vacation(c.vacation, dateISO, names);
+    return {
+      lectures: window.CalendarFeed.lectures(c.didactics, dateISO),
+      absences: vac.absences, unread: vac.unread, fetchedAt: c.fetchedAt, errors: c.errors || []
+    };
+  }
+
+  function calAbsence(a) {
+    return normAbsence({
+      name: a.name, am: a.am, pm: a.pm, reason: a.reason, coverAM: a.coverAM, coverPM: a.coverPM,
+      cal: { id: a.id, title: a.title, unclear: a.unclear }
+    });
+  }
+
+  // Fill the open day: an empty Lectures field, and everyone on the vacation
+  // calendar who is not on Out today yet. Each entry is applied once
+  // (calSeen), so one the chief removes stays removed. -> people added
+  function applyCalendarToDay() {
+    var st = App.state;
+    if (!st || !App.roster) return 0;
+    var cd = calendarFor(st.date);
+    if (!cd) return 0;
+    var changed = false;
+    var added = 0;
+    var text = cd.lectures.map(function (x) { return x.line; }).join('\n');
+    if (text && !trim(st.lectures) && !st.lecturesCleared) { st.lectures = text; changed = true; }
+    cd.absences.forEach(function (a) {
+      if (!a.id || st.calSeen[a.id]) return;
+      st.calSeen[a.id] = true;
+      changed = true;
+      if (st.absences.some(function (x) { return trim(x.name) === a.name; })) return; // already listed by hand
+      var na = calAbsence(a);
+      if (na) { st.absences.push(na); added++; }
+    });
+    if (added) st.outConfirmed = false;
+    if (changed) touch();
+    return added;
+  }
+
+  function onCalendarData() {
+    if (!App.state || document.body.classList.contains('home-active')) { renderCalendarAreas(); return; }
+    var added = applyCalendarToDay();
+    refreshEverything();
+    if (App.activeTab === 'setup') renderSetup();
+    if (added) toast(added + ' from the Wills Vacation calendar added to Out today');
+  }
+
+  function renderCalendarAreas() {
+    if (document.body.classList.contains('home-active')) { renderHomeCalConnect(); return; }
+    if (App.activeTab === 'out') renderOutTab();
+    else if (App.activeTab === 'setup') renderSetup();
+    else if (App.activeTab === 'roster') updateLecturesHint();
+  }
+
+  function connectCalendar(link) {
+    link = trim(link);
+    if (!CAL_LINK_RE.test(link)) {
+      toast('That isn’t the script’s Web app URL — it starts https://script.google.com/macros/s/ and ends /exec', false);
+      return;
+    }
+    lsSet(CAL_LINK_KEY, link);
+    lsRemove(CAL_CACHE_KEY);
+    cal.data = null;
+    cal.error = '';
+    cal.pendingLink = '';
+    var d = (App.state && App.state.date) || nextScheduleDayISO();
+    syncCalendar(d, { force: true }).then(function (got) {
+      if (got) {
+        toast('Connected — ' + got.didactics.length + ' lectures/events and ' + got.vacation.length + ' vacation entries read');
+      }
+      renderCalendarAreas();
+    });
+  }
+
+  function disconnectCalendar() {
+    lsRemove(CAL_LINK_KEY);
+    lsRemove(CAL_CACHE_KEY);
+    cal.data = null;
+    cal.error = '';
+    renderCalendarAreas();
+    toast('This device no longer reads the Wills calendars');
+  }
+
+  // A link that connects the team's devices in one tap.
+  function calTeamLink() {
+    var base = /^https?:$/.test(window.location.protocol) ? window.location.origin + window.location.pathname : HOSTED_URL;
+    return base + '#connect=' + encodeURIComponent(calLink());
+  }
+
+  // Landing: someone opened a one-tap team link — connect only if they say so.
+  function renderHomeCalConnect() {
+    var host = $('homeCalConnect');
+    if (!host) return;
+    clearNode(host);
+    if (!cal.pendingLink) return;
+    host.appendChild(el('div', { class: 'cal-connect' }, [
+      el('b', { text: 'Connect the Wills calendars?' }),
+      el('span', { class: 'field-hint', text: 'Lectures and who’s out will fill themselves in from the Wills Didactics and Wills Vacation calendars.' }),
+      el('div', { class: 'cal-connect-actions' }, [
+        el('button', { type: 'button', class: 'btn btn-primary btn-small', text: 'Connect', onclick: function () { connectCalendar(cal.pendingLink); } }),
+        el('button', { type: 'button', class: 'btn btn-small', text: 'Not now', onclick: function () { cal.pendingLink = ''; renderHomeCalConnect(); } })
+      ])
+    ]));
+  }
+
+  // Out today: where the vacation calendar's entries for this day went.
+  function calendarOutCard() {
+    var st = App.state;
+    var card = el('div', { class: 'card cal-card' });
+    var head = el('div', { class: 'cal-head' });
+    card.appendChild(head);
+    if (!calLink()) {
+      head.appendChild(el('span', { class: 'cal-title', text: 'Wills Vacation calendar' }));
+      head.appendChild(el('span', { class: 'field-hint cal-note', text: 'Who’s out can fill itself in from it — connect the Wills calendars once.' }));
+      head.appendChild(el('button', { type: 'button', class: 'btn btn-small', text: 'Set it up', onclick: function () { setTab('setup'); } }));
+      return card;
+    }
+    var cd = calendarFor(st.date);
+    var summary = cal.busy ? 'reading…' : '';
+    if (cd && !cal.busy) {
+      var nOnDay = cd.absences.length + cd.unread.length;
+      var listed = cd.absences.filter(function (a) { return st.absences.some(function (x) { return trim(x.name) === a.name; }); }).length;
+      summary = !nOnDay ? 'nobody for this day' : listed === cd.absences.length && !cd.unread.length
+        ? nOnDay + ' for this day — all on Out today' : nOnDay + ' for this day';
+      summary += ' · read ' + clockOfStamp(cd.fetchedAt);
+    }
+    head.appendChild(el('span', { class: 'cal-title', text: 'Wills Vacation calendar' }));
+    head.appendChild(el('span', { class: 'field-hint cal-note', text: summary }));
+    head.appendChild(el('button', {
+      type: 'button', class: 'btn btn-small', text: cal.busy ? 'Reading…' : '↻ Read again', disabled: cal.busy ? 'disabled' : null,
+      onclick: function () { syncCalendar(st.date, { force: true }); }
+    }));
+    if (cal.error) card.appendChild(el('div', { class: 'warn-line bad', text: 'Could not read the calendars — ' + cal.error }));
+    if (!cd) return card;
+    cd.errors.forEach(function (e) { card.appendChild(el('div', { class: 'warn-line bad', text: e })); });
+    var odd = el('ul', { class: 'cal-list' });
+    cd.absences.forEach(function (a) {
+      if (st.absences.some(function (x) { return trim(x.name) === a.name; })) return;
+      odd.appendChild(el('li', {}, [
+        el('span', { class: 'cal-entry', text: a.title }),
+        el('span', { class: 'cal-status', text: 'removed here' }),
+        el('button', {
+          type: 'button', class: 'btn btn-small', text: 'Add back',
+          onclick: function () { var na = calAbsence(a); if (na) { st.absences.push(na); st.outConfirmed = false; outChanged(); } }
+        })
+      ]));
+    });
+    cd.unread.forEach(function (u) {
+      odd.appendChild(el('li', { class: 'warn' }, [
+        el('span', { class: 'cal-entry', text: u.title }),
+        el('span', { class: 'cal-status', text: 'not read — no resident the app knows; add by hand if someone is out' })
+      ]));
+    });
+    if (odd.firstChild) card.appendChild(odd);
+    return card;
+  }
+
+  // Under Lectures / Events (Roster): where the text came from, and any
+  // calendar lecture missing from it — so none is missed.
+  function updateLecturesHint() {
+    var n = $('lecHint');
+    var st = App.state;
+    if (!n || !st) return;
+    clearNode(n);
+    n.classList.remove('warn');
+    if (!calLink()) {
+      n.appendChild(document.createTextNode('Connect the Wills calendars (Setup) and this fills itself in from Wills Didactics.'));
+      return;
+    }
+    var cd = calendarFor(st.date);
+    if (!cd) {
+      n.textContent = cal.busy ? 'Reading the Wills Didactics calendar…' : cal.error ? 'Could not read the Wills calendars — ' + cal.error : '';
+      return;
+    }
+    if (!cd.lectures.length) { n.textContent = 'Nothing on the Wills Didactics calendar for this day.'; return; }
+    var miss = window.CalendarFeed.missingLectures(cd.lectures, st.lectures);
+    if (!miss.length) { n.textContent = 'From the Wills Didactics calendar — edit freely.'; return; }
+    n.classList.add('warn');
+    n.appendChild(document.createTextNode('On the Wills Didactics calendar but not here: ' +
+      miss.map(function (x) { return x.title + (x.time ? ' ' + x.time : ''); }).join(' · ') + ' '));
+    n.appendChild(el('button', {
+      type: 'button', class: 'btn-link', text: miss.length === 1 ? 'Add it' : 'Add them',
+      onclick: function () {
+        st.lectures = (trim(st.lectures) ? trim(st.lectures) + '\n' : '') + miss.map(function (x) { return x.line; }).join('\n');
+        st.lecturesCleared = false;
+        touch();
+        renderManualInputs();
+      }
+    }));
+  }
+
+  // Setup: connect this device (or read the steps to set the link up once).
+  function calendarSetupCard() {
+    var card = refCard('Wills calendars — lectures and who’s out');
+    card.appendChild(el('p', {
+      class: 'ref-para',
+      text: 'Each day’s Lectures / Events fill in from “Wills Didactics” and Out today from “Wills Vacation: ' +
+        'Residents”, so no lecture or vacation is missed. The app has no server of its own, so it reads the two ' +
+        'calendars through a small Google script a chief sets up once (about five minutes); every other ' +
+        'device just needs the link.'
+    }));
+    var link = calLink();
+    if (link) {
+      var c = calCache();
+      var line = el('div', { class: 'cal-setup-status' + (cal.error ? ' bad' : '') });
+      line.appendChild(el('b', { text: cal.error ? '⚠ Connected, but the last read failed' : '✓ Connected on this device' }));
+      line.appendChild(el('span', {
+        class: 'field-hint',
+        text: cal.error ? cal.error : cal.busy ? 'reading…' : c ? 'read ' + clockOfStamp(c.fetchedAt) + ' — ' +
+          c.didactics.length + ' lectures/events and ' + c.vacation.length + ' vacation entries, ' +
+          fmtMDYY(parseISO(c.from)) + ' to ' + fmtMDYY(parseISO(c.to)) : 'not read yet'
+      }));
+      card.appendChild(line);
+      ((c && c.errors) || []).forEach(function (e) { card.appendChild(el('div', { class: 'warn-line bad', text: e })); });
+      var row = el('div', { class: 'ny-row' });
+      row.appendChild(el('button', {
+        type: 'button', class: 'btn btn-small', text: '↻ Read now',
+        onclick: function () { syncCalendar((App.state && App.state.date) || nextScheduleDayISO(), { force: true }); }
+      }));
+      row.appendChild(el('button', {
+        type: 'button', class: 'btn btn-small btn-primary', text: 'Copy the team link',
+        onclick: function () {
+          window.ExportFmt.copyRaw(calTeamLink()).then(function (ok) {
+            toast(ok ? 'Copied — send it to whoever builds schedules: one tap connects their app' : 'Could not copy — select it below instead', ok);
+          });
+        }
+      }));
+      row.appendChild(el('button', { type: 'button', class: 'btn btn-small btn-danger', text: 'Disconnect', onclick: disconnectCalendar }));
+      card.appendChild(row);
+      card.appendChild(el('p', {
+        class: 'field-hint',
+        text: 'Anyone with the link can see these two calendars for the next two months — share it within the team only. ' +
+          'It stays on each device; it is never part of the app’s public code.'
+      }));
+      return card;
+    }
+
+    var steps = el('ol', { class: 'ny-steps' });
+    var s1 = el('li', {}, [
+      el('b', { text: 'Copy the script' }),
+      el('div', { class: 'field-hint', text: 'It only reads the two Wills calendars, and leaves meeting links and passcodes out.' })
+    ]);
+    s1.appendChild(el('button', {
+      type: 'button', class: 'btn btn-small btn-primary', text: 'Copy the script',
+      onclick: function () {
+        window.ExportFmt.copyRaw(window.CALENDAR_SCRIPT || '').then(function (ok) {
+          toast(ok ? 'Script copied — paste it into the new Apps Script project' : 'Could not copy the script', ok);
+        });
+      }
+    }));
+    steps.appendChild(s1);
+    steps.appendChild(el('li', {}, [
+      el('b', {}, ['Paste it into a new ', el('a', { href: 'https://script.google.com/create', target: '_blank', rel: 'noopener', text: 'Apps Script project' })]),
+      el('div', {
+        class: 'field-hint',
+        text: 'Signed in to a Google account that has both calendars — yours, or the chiefs’ shared account so it outlasts ' +
+          'any one chief. Paste over everything, then Save.'
+      })
+    ]));
+    steps.appendChild(el('li', {}, [
+      el('b', { text: 'Deploy it as a web app' }),
+      el('div', {
+        class: 'field-hint',
+        text: 'Deploy → New deployment → ⚙ Web app. Execute as: Me. Who has access: Anyone. Deploy, then Authorize — ' +
+          'Google says the script isn’t verified because it is your own: Advanced → Go to (the project) → Allow. ' +
+          'Copy the Web app URL.'
+      })
+    ]));
+    var input = el('input', { type: 'text', class: 'cal-link-input', placeholder: 'https://script.google.com/macros/s/…/exec' });
+    var s4 = el('li', {}, [el('b', { text: 'Paste the Web app URL here' })]);
+    var s4row = el('div', { class: 'ny-row' }, [input, el('button', {
+      type: 'button', class: 'btn btn-small btn-primary', text: 'Connect',
+      onclick: function () { connectCalendar(input.value); }
+    })]);
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); connectCalendar(input.value); } });
+    s4.appendChild(s4row);
+    s4.appendChild(el('div', { class: 'field-hint', text: 'The app reads the calendars straight away and says what it found. Then “Copy the team link” connects everyone else in one tap.' }));
+    if (cal.error) s4.appendChild(el('div', { class: 'warn-line bad', text: cal.error }));
+    steps.appendChild(s4);
+    card.appendChild(steps);
+    return card;
+  }
+
   function renderSetup() {
     var host = $('setupBody');
     if (!host) return;
     clearNode(host);
     var d = data();
+
+    host.appendChild(calendarSetupCard());
 
     // 1-3. The hand-off: one path, three steps.
     var intro = refCard('Set up next academic year');
@@ -5616,8 +6051,10 @@
     planItems = [];
     addOnOther = {};
     computeRoster();
+    applyCalendarToDay();   // lectures + who's out, from the Wills calendars
     renderAll();
     renderSaveState();
+    syncCalendar(dateISO, { quiet: true });
     // Changing the date inside the app: the URL follows (so a reload or a
     // restored tab reopens this day) and so does "where you left off".
     if (!document.body.classList.contains('home-active') && App.currentRoute && App.currentRoute !== 'home') {
@@ -5731,13 +6168,18 @@
       App.state.nfCleared = !!prev.nfCleared;
     }
     App.state.vacation = String(prev.vacation || '');
-    // Vacations usually run several days — carry who is out, but not who
-    // covers: the covering picks depend on that weekday's assignments.
-    var carried = Array.isArray(prev.absences) ? prev.absences.map(normAbsence).filter(function (a) { return !!a; }) : [];
-    carried.forEach(function (a) { a.coverAM = ''; a.coverPM = ''; });
-    App.state.absences = carried;
-    App.state.outConfirmed = !carried.length && !!prev.outConfirmed;
-    App.state.lectures = String(prev.lectures || '');
+    // With the Wills calendars read for today, who's out and the lectures
+    // come from them, day by day — yesterday's would be stale.
+    var calToday = calendarFor(App.state.date);
+    if (!calToday) {
+      // Vacations usually run several days — carry who is out, but not who
+      // covers: the covering picks depend on that weekday's assignments.
+      var carried = Array.isArray(prev.absences) ? prev.absences.map(normAbsence).filter(function (a) { return !!a; }) : [];
+      carried.forEach(function (a) { a.coverAM = ''; a.coverPM = ''; delete a.cal; });
+      App.state.absences = carried;
+      App.state.outConfirmed = !carried.length && !!prev.outConfirmed;
+      App.state.lectures = String(prev.lectures || '');
+    }
     // Carry over who is on call by date + period: yesterday's "Tuesday
     // daytime (10/20)" row is today's "Tuesday daytime (10/20)" row. (It used
     // to copy row by row, which put Monday night's name on Tuesday night and
@@ -5769,7 +6211,8 @@
     unsaved = true;
     saveNow();
     renderAll();
-    toast('Copied night float, who’s out, lectures & add-ons from ' + src + (App.state.absences.length ? ' — pick today’s coverers on Out today' : ''));
+    toast(calToday ? 'Copied night float & add-ons from ' + src + ' — who’s out and lectures come from the Wills calendars'
+      : 'Copied night float, who’s out, lectures & add-ons from ' + src + (App.state.absences.length ? ' — pick today’s coverers on Out today' : ''));
   }
 
   function clearDay() {
@@ -6159,6 +6602,7 @@
     renderHomeSteps();
     updateHomeCreate();
     renderHomeResume();
+    renderHomeCalConnect();
   }
 
   function enterApp(dateISO, tab) {
@@ -6319,6 +6763,16 @@
     var bootShipped = bootYear && bootYear !== BUILTIN_YEAR_ID ? shippedYearById(bootYear) : null;
     if (bootShipped) window.SCHED_DATA = bootShipped;
     else applyStoredOverrideAtBoot();
+
+    // A one-tap team link (#connect=<the calendar link>): offer to connect,
+    // and drop it from the address bar.
+    var cm = /^#connect=(.+)$/.exec(String(window.location.hash || ''));
+    if (cm) {
+      var lk = '';
+      try { lk = decodeURIComponent(cm[1]); } catch (eDec) { lk = ''; }
+      if (CAL_LINK_RE.test(lk) && lk !== calLink()) cal.pendingLink = lk;
+      try { window.history.replaceState(null, '', '#/home'); } catch (eHist) { /* file:// */ }
+    }
 
     var dp = $('datePicker');
     var initial = nextScheduleDayISO();
@@ -6486,6 +6940,7 @@
     // the URL deep-links a tab (#/cases etc.), then go straight there.
     if (homeDate) homeDate.value = initial;
     renderHome();
+    syncCalendar(initial, { quiet: true });
     window.addEventListener('hashchange', onHashChange);
     var initialRoute = routeFromHash();
     if (initialRoute && initialRoute !== 'home') {

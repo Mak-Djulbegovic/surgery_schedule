@@ -90,6 +90,26 @@ add it again — re-adding the same year replaces it rather than piling up.
   to `index.html`, and deploy; otherwise the upload route works for everyone
   who needs it.
 
+## The Wills calendars link
+
+Lectures and who's out come from the *Wills Didactics* and *Wills Vacation:
+Residents* Google calendars through a small Apps Script (Setup → *Wills
+calendars* has the steps and the script). It reads the calendars as the
+Google account that deployed it, so:
+
+- **When that account's owner graduates**, deploy the script again from an
+  account that stays — ideally the chiefs' shared one — and send the new team
+  link (Setup → *Copy the team link*). Devices on the old link just need the
+  new one.
+- **If the program renames the calendars or starts new ones**, put their
+  names (as they appear in Google Calendar) in the script's `CALENDARS`
+  lines — or their Calendar IDs, from the calendar's *Settings and sharing* —
+  then *Deploy → Manage deployments → Edit → New version*. The link stays the
+  same.
+- **If entries start being written differently**, the readers are in
+  `js/calendar.js`; `tests/test-calendar.js` has the real entries they were
+  built on — add the new ones there first.
+
 ## Going back
 
 Every change is one commit — see [CHANGELOG.md](CHANGELOG.md) for how to revert
